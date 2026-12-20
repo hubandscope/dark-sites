@@ -700,6 +700,21 @@
       "status": "candidate",
       "source": "Campsites",
       "url": "https://www.campingandcaravanningclub.co.uk/campsites/uk/warwickshire/nuneaton/hoarparkfarm"
+    },
+    {
+      "id": "camp-castle-mound-fillongley",
+      "name": "Castle Mound Campsite (Girlguiding)",
+      "owner": "Girlguiding Coventry South Division",
+      "type": "Campsite",
+      "lat": 52.4795,
+      "lon": -1.5885,
+      "access": "open",
+      "accessNote": "Group campsite: book a field or the cabin through the site (castlemound.bookings@hotmail.com). Open overnight when booked.",
+      "parking": "On site car park",
+      "notes": "Added by hand: not in OpenStreetMap. Pin is approximate, by Fillongley's castle mound; check the exact gate with the site.",
+      "status": "candidate",
+      "source": "Campsites",
+      "url": "https://www.castlemoundcampsite.org.uk/"
     }
   ]
 }
