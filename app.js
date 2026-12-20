@@ -576,7 +576,7 @@ async function suggestPlaces(v, withNom) {
     let nom = nomCache.get(q.toLowerCase());
     if (!nom) { nom = await get(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&countrycodes=gb&format=jsonv2&limit=40`) || []; nomCache.set(q.toLowerCase(), nom); }
     nom.filter(p => !/^(highway|building|place:house)$/.test(p.category) && +p.importance > 0.05).sort((a, b) => b.importance - a.importance)
-      .forEach(p => { const parts = p.display_name.split(', '); add(parts[0], parts.slice(1).filter(x => !/^\d|England|Scotland|Wales|United Kingdom|Northern Ireland/.test(x)).slice(-2).join(', '), +p.lat, +p.lon); });
+      .forEach(p => { const parts = p.display_name.split(', '); add(parts[0], parts.slice(1).filter(x => !/^\d|England|Scotland|Wales|United Kingdom|Northern Ireland/.test(x) && !PC.test(x)).slice(-2).join(', '), +p.lat, +p.lon); });
   }
   if (seq !== placeSeq) return; // a newer keystroke has taken over
   showPlaces(out.slice(0, 5));
