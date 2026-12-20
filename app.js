@@ -1,4 +1,4 @@
-const BUILD = '2026-12-20 15:40'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-20 16:10'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -21,8 +21,9 @@ let markers = {}, homeMarker, map, adding = false, editingId = null;
 
 // The merged list is cached and only rebuilt when a source changes; duplicates are found with a coarse grid, not by comparing every pair.
 let baseKey = '', baseSites = [];
+const CAMP_WORDS = new Set(['the', 'and', 'camp', 'camping', 'campsite', 'campground', 'caravan', 'caravans', 'caravanning', 'park', 'club', 'site', 'touring', 'holiday', 'holidays', 'glamping', 'motorhome', 'certificated', 'pitches', 'leisure']);
 const allSites = () => {
-  const key = [curated.length, dsd.length, nnr.length, osm.size].join('|');
+  const key = [curated.length, dsd.length, nnr.length, ovc.length, osm.size].join('|');
   if (key !== baseKey || baseSites.src !== curated) {
     const grid = new Map(), cell = (la, lo) => Math.round(la * 100) + ':' + Math.round(lo * 100);
     const taken = p => { const r = Math.round(p.lat * 100), c = Math.round(p.lon * 100);
@@ -30,8 +31,13 @@ const allSites = () => {
     const put = p => { const k = cell(p.lat, p.lon); (grid.get(k) || grid.set(k, []).get(k)).push(p); };
     const byId = new Map();
     for (const x of curated) { byId.set(x.id, x); put(x); }
-    for (const list of [dsd, nnr, [...osm.values()]]) {
-      const add = list.filter(x => !byId.has(x.id) && !taken(x));
+    // Campsites from two sources often sit a little apart (office vs field), so also match them by name within ~2 km.
+    const campKey = n => (n.toLowerCase().replace(/[^a-z ]/g, ' ').split(' ').filter(w => w.length > 2 && !CAMP_WORDS.has(w))[0] || '');
+    const camps = new Map();
+    for (const list of [dsd, nnr, ovc, [...osm.values()]]) {
+      const add = list.filter(x => !byId.has(x.id) && !taken(x) &&
+        !(x.source === 'Campsites' && (camps.get(campKey(x.name)) || []).some(o => Math.abs(o.lat - x.lat) < 0.02 && Math.abs(o.lon - x.lon) < 0.03)));
+      for (const x of add) if (x.source === 'Campsites') { const k = campKey(x.name); if (k) (camps.get(k) || camps.set(k, []).get(k)).push(x); }
       for (const x of add) byId.set(x.id, x);
       for (const x of add) put(x); // a source's own entries are not deduped against each other
     }
@@ -158,6 +164,16 @@ const NNR = [
 ];
 const titleCase = t => t.toLowerCase().replace(/(^|[\s(-])([a-z])/g, (m, p, c) => p + c.toUpperCase()).replace(/\b(And|Of|The|On|In|At)\b/g, w => w.toLowerCase()).replace(/^./, c => c.toUpperCase());
 let nnr = store.get('ds.nnr', { at: 0, sites: [] }).sites;
+// UK campsites from Overture Maps open data (built into data/campsites-uk.json; the PC copy has it embedded).
+let ovc = [];
+const OV_TYPE = { c: 'Campsite', r: 'Caravan park', h: 'Holiday park' };
+async function loadCamps() {
+  let doc = window.EMBEDDED_CAMPS;
+  if (!doc) try { doc = await fetch('data/campsites-uk.json').then(r => r.ok ? r.json() : null); } catch { doc = null; }
+  ovc = (doc?.sites || []).map(([id, name, lat, lon, kind, url]) => ({ id: 'ov-' + id, name, lat, lon, type: OV_TYPE[kind] || 'Campsite', owner: '',
+    access: 'open', accessNote: 'Open overnight if you book a pitch. Ask about site lighting and late arrivals.',
+    notes: 'From Overture Maps open data. Pin may be the office or entrance rather than the pitches.', status: 'candidate', source: 'Campsites', url }));
+}
 async function loadNnr(force) {
   const cached = store.get('ds.nnr', { at: 0, sites: [] });
   if (!force && cached.sites.length && Date.now() - cached.at < 7 * 864e5) return;
@@ -668,6 +684,7 @@ async function start() {
   loadDsd().then(() => { render(); route(); refreshScores(); });
   loadNnr().then(() => { render(); route(); refreshScores(); });
   loadOsm();
+  loadCamps().then(() => { render(); route(); refreshSoon(); });
   setInterval(() => { headerLine(); refreshScores(); }, 30 * 6e4);
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     // When a new version installs, reload once so the page runs it without a manual refresh.
