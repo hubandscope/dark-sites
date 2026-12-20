@@ -1,5 +1,5 @@
 // Offline cache: app shell and libraries cache-first, sites.json network-first.
-const CACHE = 'dark-sites-v1';
+const CACHE = 'dark-sites-v2';
 const SHELL = ['./', './index.html', './style.css', './app.js', './sites.json', './manifest.webmanifest', './icon.svg',
   'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css',
   'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js',

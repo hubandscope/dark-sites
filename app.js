@@ -143,13 +143,16 @@ async function render() {
   for (const { s, sc } of rows) {
     const icon = L.divIcon({ className: '', html: `<div class="pin" style="background:${colour(sc?.score)}"></div>`, iconSize: [22, 22] });
     if (markers[s.id]) markers[s.id].setLatLng([s.lat, s.lon]).setIcon(icon);
-    else markers[s.id] = L.marker([s.lat, s.lon], { icon, title: s.name }).addTo(map).on('click', () => openDetail(s.id));
+    else markers[s.id] = L.marker([s.lat, s.lon], { icon, title: s.name }).addTo(map)
+      .bindPopup(() => `<b>${esc(s.name)}</b><br>${scores[s.id]?.score ?? '–'} tonight · about ${driveMins(s)} min<br>
+        <a href="#site-${encodeURIComponent(s.id)}">Details</a> · <a href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Directions</a>`);
   }
 }
 
 async function refreshScores() {
   await Promise.all(allSites().map(async s => { scores[s.id] = scoreNight(s, await getForecast(s)); scores[s.id].fc = forecasts[fcKey(s)]; }));
   render();
+  if (!$('detail').hidden) route();
 }
 
 function headerLine() {
@@ -162,8 +165,16 @@ function headerLine() {
     : 'No darkness tonight at this latitude';
 }
 
-function openDetail(id) {
-  const s = allSites().find(x => x.id === id); if (!s) return;
+function openDetail(id) { location.hash = 'site-' + id; }
+function closeDetail() { if (location.hash) history.pushState('', '', location.pathname + location.search); route(); }
+function route() {
+  const id = location.hash.startsWith('#site-') ? decodeURIComponent(location.hash.slice(6)) : null;
+  const s = id && allSites().find(x => x.id === id);
+  document.body.classList.toggle('detail-open', !!s);
+  $('detail').hidden = !s;
+  if (s) { showDetail(s); scrollTo(0, 0); } else map?.invalidateSize();
+}
+function showDetail(s) {
   const sc = scores[s.id] || {};
   $('dName').textContent = s.name;
   const hz = s.horizon || {};
@@ -172,6 +183,10 @@ function openDetail(id) {
   const verdict = sc.score == null ? 'No forecast yet.' : sc.score >= 65 ? `Worth going tonight. ${best}` : sc.score >= 35 ? `Patchy tonight. ${best}` : 'Poor tonight.';
   const dewHour = sc.hours?.find(h => h.temp - h.dew < 2);
   $('dBody').innerHTML = `
+    <div class="links top">
+      <a class="primary" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Directions</a>
+      <a href="https://maps.apple.com/?daddr=${s.lat},${s.lon}" target="_blank" rel="noopener">Apple Maps</a>
+    </div>
     <p class="verdict"><b style="color:${colour(sc.score)}">${sc.score ?? '–'}</b> ${esc(verdict)}</p>
     ${grid(sc.hours || [])}
     <p class="note">${sc.win ? `Dark ${hhmm(sc.win.from)} to ${hhmm(sc.win.to)}.` : ''} ${dewHour ? `Dew likely from about ${new Date(dewHour.t).getHours()}:00, bring a heater band.` : ''} ${fcAge != null ? `Forecast ${fcAge} min old${sc.fc.stale ? ' (offline)' : ''}.` : ''}</p>
@@ -185,17 +200,20 @@ function openDetail(id) {
       ${s.facilities ? `<dt>Facilities</dt><dd>${esc(s.facilities)}</dd>` : ''}
       ${s.safety ? `<dt>Safety</dt><dd>${esc(s.safety)}</dd>` : ''}
       ${s.notes ? `<dt>Notes</dt><dd>${esc(s.notes)}</dd>` : ''}
+      <dt>Location</dt><dd>${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}${s.postcode ? ' · ' + esc(s.postcode) : ''}</dd>
       <dt>Drive</dt><dd>About ${driveMins(s)} min from home${s.driveMin && !store.get('ds.homeMoved', false) ? '' : ' (estimate)'}</dd>
     </dl>
     <div class="links">
-      <a href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Directions</a>
       <a href="https://clearoutside.com/forecast/${s.lat.toFixed(2)}/${s.lon.toFixed(2)}" target="_blank" rel="noopener">Clear Outside</a>
       <a href="https://www.lightpollutionmap.info/#zoom=12&lat=${s.lat}&lon=${s.lon}" target="_blank" rel="noopener">Light pollution map</a>
       ${s.url && /^https:\/\//.test(s.url) ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">Site page</a>` : ''}
       <button type="button" id="dEdit">Edit</button>
+      <button type="button" id="dCopy">Copy link to this page</button>
     </div>`;
-  $('dEdit').addEventListener('click', () => { $('detail').close(); openEditor(s); });
-  $('detail').showModal();
+  $('dEdit').addEventListener('click', () => openEditor(s));
+  $('dCopy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(location.href); $('dCopy').textContent = 'Link copied'; } catch { $('dCopy').textContent = 'Copy failed'; }
+  });
 }
 
 // Clear Outside style grid: one column per hour through the dark window, one row per measure.
@@ -252,6 +270,8 @@ $('editForm').addEventListener('submit', e => {
   local = local.filter(x => x.id !== s.id).concat(s); store.set('ds.sites', local);
   $('editor').close(); refreshScores();
 });
+$('dBack').addEventListener('click', closeDetail);
+addEventListener('hashchange', route);
 $('eCancel').addEventListener('click', () => $('editor').close());
 $('eDelete').addEventListener('click', () => {
   local = local.filter(x => x.id !== editingId).concat({ id: editingId, deleted: true }); store.set('ds.sites', local);
@@ -300,6 +320,7 @@ async function start() {
   placeHome(); headerLine();
   try { curated = window.EMBEDDED_SITES || (await (await fetch('sites.json', { cache: 'no-cache' })).json()).sites || []; } catch { curated = []; }
   render();
+  route();
   refreshScores();
   setInterval(() => { headerLine(); refreshScores(); }, 30 * 6e4);
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
