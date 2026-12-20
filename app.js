@@ -538,7 +538,16 @@ $('btnRed').addEventListener('click', () => {
 });
 ['fStatus', 'fDrive', 'fNight', 'fType', 'fBortle'].forEach(id => $(id).addEventListener('change', () => { store.set('ds.f.' + id, id === 'fNight' ? $(id).checked : $(id).value); render(); refreshSoon(); if (id === 'fDrive' || id === 'fType') loadOsm(); }));
 $('fSearch').addEventListener('input', () => { render(); refreshSoon(); });
-$('list').addEventListener('click', e => { const b = e.target.closest('button[data-id]'); if (b) openDetail(b.dataset.id); });
+// Tapping a site in the list zooms the map to it and opens its popup (the popup links to the details page).
+$('list').addEventListener('click', e => { const b = e.target.closest('button[data-id]'); if (b) zoomTo(b.dataset.id); });
+function zoomTo(id) {
+  const s = allSites().find(x => x.id === id);
+  if (!s || !map) return openDetail(id);
+  const r = $('map').getBoundingClientRect();
+  if (r.bottom < 0 || r.top > innerHeight) $('map').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  map.setView([s.lat, s.lon], Math.max(map.getZoom(), 13));
+  setTimeout(() => markers[id]?.openPopup(), 600); // after the zoom and the list refresh
+}
 $('btnExport').addEventListener('click', async () => {
   const txt = JSON.stringify({ version: 1, updated: new Date().toLocaleDateString('en-CA'), sites: allSites().filter(x => !x.source) }, null, 2);
   try { await navigator.clipboard.writeText(txt); $('btnExport').textContent = 'Copied'; }
