@@ -355,7 +355,7 @@ function filtered() {
   const view = $('fDrive').value === 'map' && map ? map.getBounds().pad(0.02) : null;
   const ty = $('fType').value;
   const mb = +$('fBortle').value;
-  const st = $('fStatus').value, dr = view ? 0 : +$('fDrive').value, night = $('fNight').checked, q = $('fSearch').value.trim().toLowerCase();
+  const st = $('fStatus').value, dr = view ? 0 : +$('fDrive').value, night = $('fNight').checked, q = PC.test($('fSearch').value) ? '' : $('fSearch').value.trim().toLowerCase();
   return allSites().filter(s => (!view || view.contains([s.lat, s.lon])) && (!ty || (ty === 'local' ? !s.source : s.source === ty)) && (!mb || !siteBortle(s) || siteBortle(s) <= mb) && (!st || s.status === st) && (!dr || driveMins(s) <= dr) &&
     (!q || (s.name + ' ' + (s.owner || '') + ' ' + (s.type || '')).toLowerCase().includes(q)) &&
     (!night || s.access !== 'closed'));
@@ -540,15 +540,38 @@ $('btnRed').addEventListener('click', () => {
   $('btnRed').setAttribute('aria-pressed', on); store.set('ds.red', on);
 });
 ['fStatus', 'fDrive', 'fNight', 'fType', 'fBortle'].forEach(id => $(id).addEventListener('change', () => { store.set('ds.f.' + id, id === 'fNight' ? $(id).checked : $(id).value); render(); refreshSoon(); if (id === 'fDrive' || id === 'fType') loadOsm(); }));
-$('fSearch').addEventListener('input', () => { render(); refreshSoon(); });
+// Search: a site name filters the list; a postcode (full or first half) or, on Enter, a town moves the search point there.
+const PC = /^\s*([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})?\s*$/i;
+let pcTimer;
+$('fSearch').addEventListener('input', () => {
+  render(); refreshSoon();
+  clearTimeout(pcTimer);
+  const m = $('fSearch').value.match(PC);
+  if (m && m[2]) pcTimer = setTimeout(() => findPlace($('fSearch').value), 400); // a full postcode: go there straight away
+});
+$('fSearch').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(pcTimer); findPlace($('fSearch').value); } });
+async function findPlace(text) {
+  const q = text.trim(); if (!q || !map) return;
+  const m = q.match(PC), api = 'https://api.postcodes.io';
+  const get = u => fetch(u).then(r => r.ok ? r.json() : null).catch(() => null);
+  let hit = null;
+  if (m && m[2]) { const j = await get(`${api}/postcodes/${encodeURIComponent(m[1] + m[2])}`); if (j?.result) hit = { lat: j.result.latitude, lon: j.result.longitude, label: j.result.postcode }; }
+  else if (m) { const j = await get(`${api}/outcodes/${encodeURIComponent(m[1])}`); if (j?.result) hit = { lat: j.result.latitude, lon: j.result.longitude, label: j.result.outcode }; }
+  else if (!filtered().length) { const j = await get(`${api}/places?q=${encodeURIComponent(q)}&limit=1`); const p = j?.result?.[0]; if (p) hit = { lat: p.latitude, lon: p.longitude, label: p.name_1 }; }
+  if (!hit || hit.lat == null) { if (m || !filtered().length) { $('centreBar').hidden = false; $('centreText').textContent = `Couldn't find "${q}".`; } return; }
+  $('fSearch').value = ''; // the box is free again for site names
+  map.setView([hit.lat, hit.lon], Math.max(map.getZoom(), 10));
+  setCentre({ lat: hit.lat, lng: hit.lon }, hit.label);
+}
 // Search point: tap the map to measure drive times and load parks from there instead of home; "Back to home" clears it.
 let centre = null, centreMarker = null;
 const origin = () => centre || home;
-function setCentre(ll) {
+function setCentre(ll, label) {
   centre = ll ? { lat: ll.lat, lon: ll.lng ?? ll.lon } : null;
   if (centreMarker) { centreMarker.remove(); centreMarker = null; }
   if (centre) centreMarker = L.marker([centre.lat, centre.lon], { icon: L.divIcon({ className: '', html: '<div class="centre-pin"></div>', iconSize: [26, 26] }), title: 'Search point', interactive: false }).addTo(map);
   $('centreBar').hidden = !centre; $('tapHint').hidden = !!centre;
+  $('centreText').textContent = centre ? `Drive times are from ${label || 'the point you tapped'}.` : '';
   if (!centre) map.panTo([home.lat, home.lon]);
   render(); refreshSoon(); loadOsm();
 }

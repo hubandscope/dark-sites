@@ -31,7 +31,7 @@
 
   <aside id="side">
     <div class="filters">
-      <label class="wide">Search <input id="fSearch" type="search" placeholder="Site, owner or type"></label>
+      <label class="wide">Search <input id="fSearch" type="search" placeholder="Site name, postcode or town"></label>
       <label class="wide">Type
         <select id="fType">
           <option value="">All sites</option>
@@ -71,8 +71,8 @@
         </select>
       </label>
       <label class="check"><input type="checkbox" id="fNight" checked> Hide sites closed at night</label>
-      <p id="tapHint" class="note">Tip: tap anywhere on the map to search around that spot.</p>
-      <p id="centreBar" class="note centre-bar" hidden>Drive times are from the point you tapped. <button type="button" id="btnBackHome">Back to home</button></p>
+      <p id="tapHint" class="note">Tip: tap the map, or type a postcode in Search, to search around that spot.</p>
+      <p id="centreBar" class="note centre-bar" hidden><span id="centreText"></span> <button type="button" id="btnBackHome">Back to home</button></p>
     </div>
     <div class="legend" aria-label="Disk colours">
       <span><span class="sw" style="--sc:var(--good);--bc:transparent"></span>Left half: tonight (green good, amber patchy, red poor)</span>
