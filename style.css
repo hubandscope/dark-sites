@@ -117,3 +117,6 @@ body.red .score{text-shadow:none}
 .centre-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .centre-bar button{padding:4px 10px;font-size:14px}
 [hidden]{display:none!important}
+.search-wrap{display:grid;gap:4px}
+.place-list{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.place-list button{width:100%;text-align:left;padding:8px 10px;font-size:15px;border-color:var(--accent);color:var(--accent)}

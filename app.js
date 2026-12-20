@@ -542,14 +542,58 @@ $('btnRed').addEventListener('click', () => {
 ['fStatus', 'fDrive', 'fNight', 'fType', 'fBortle'].forEach(id => $(id).addEventListener('change', () => { store.set('ds.f.' + id, id === 'fNight' ? $(id).checked : $(id).value); render(); refreshSoon(); if (id === 'fDrive' || id === 'fType') loadOsm(); }));
 // Search: a site name filters the list; a postcode (full or first half) or, on Enter, a town moves the search point there.
 const PC = /^\s*([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})?\s*$/i;
-let pcTimer;
+let pcTimer, nomTimer;
 $('fSearch').addEventListener('input', () => {
   render(); refreshSoon();
-  clearTimeout(pcTimer);
-  const m = $('fSearch').value.match(PC);
-  if (m && m[2]) pcTimer = setTimeout(() => findPlace($('fSearch').value), 400); // a full postcode: go there straight away
+  clearTimeout(pcTimer); clearTimeout(nomTimer);
+  const v = $('fSearch').value, m = v.match(PC);
+  if (m && m[2]) { showPlaces([]); pcTimer = setTimeout(() => findPlace(v), 400); } // a full postcode: go there straight away
+  else if (m) showPlaces([{ label: `Go to ${m[1].toUpperCase()} (postcode area)`, q: v }]);
+  else { pcTimer = setTimeout(() => suggestPlaces(v, false), 250); nomTimer = setTimeout(() => suggestPlaces(v, true), 900); }
 });
-$('fSearch').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(pcTimer); findPlace($('fSearch').value); } });
+$('fSearch').addEventListener('keydown', async e => {
+  if (e.key !== 'Enter') return;
+  e.preventDefault(); clearTimeout(pcTimer); clearTimeout(nomTimer);
+  const v = $('fSearch').value;
+  if (PC.test(v)) return findPlace(v);
+  if (!$('placeList').querySelector('button')) await suggestPlaces(v, true);
+  const first = $('placeList').querySelector('button');
+  if (first) first.click(); else { $('centreBar').hidden = false; $('centreText').textContent = `Couldn't find "${v.trim()}".`; }
+});
+// Place suggestions: towns and villages from postcodes.io while typing, then named places (estates, hills, attractions) from OpenStreetMap's Nominatim after a pause.
+let placeSeq = 0;
+const nomCache = new Map();
+async function suggestPlaces(v, withNom) {
+  const q = v.trim(), seq = ++placeSeq;
+  if (q.length < 3) return showPlaces([]);
+  const get = u => fetch(u).then(r => r.ok ? r.json() : null).catch(() => null);
+  const keep = /City|Town|Village|Hamlet|Suburban|Settlement/i, out = [];
+  const add = (name, where, lat, lon) => { if (lat == null || out.some(o => Math.abs(o.hit.lat - lat) < 0.06 && Math.abs(o.hit.lon - lon) < 0.09)) return;
+    out.push({ label: `Go to ${name}${where ? ', ' + where : ''}`, hit: { lat, lon, label: name } }); };
+  const pc = await get(`https://api.postcodes.io/places?q=${encodeURIComponent(q)}&limit=10`);
+  for (const p of pc?.result || []) if (keep.test(p.local_type || '')) add(p.name_1, p.county_unitary || p.region, p.latitude, p.longitude);
+  if (withNom) {
+    let nom = nomCache.get(q.toLowerCase());
+    if (!nom) { nom = await get(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&countrycodes=gb&format=jsonv2&limit=40`) || []; nomCache.set(q.toLowerCase(), nom); }
+    nom.filter(p => !/^(highway|building|place:house)$/.test(p.category) && +p.importance > 0.05).sort((a, b) => b.importance - a.importance)
+      .forEach(p => { const parts = p.display_name.split(', '); add(parts[0], parts.slice(1).filter(x => !/^\d|England|Scotland|Wales|United Kingdom|Northern Ireland/.test(x)).slice(-2).join(', '), +p.lat, +p.lon); });
+  }
+  if (seq !== placeSeq) return; // a newer keystroke has taken over
+  showPlaces(out.slice(0, 5));
+}
+function showPlaces(items) {
+  const ul = $('placeList'); ul.innerHTML = ''; ul.hidden = !items.length;
+  for (const it of items) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = it.label;
+    b.addEventListener('click', () => { showPlaces([]); if (it.hit) goPlace(it.hit); else findPlace(it.q); });
+    const li = document.createElement('li'); li.append(b); ul.append(li);
+  }
+}
+function goPlace(hit) {
+  $('fSearch').value = ''; render(); // the box is free again for site names
+  map.setView([hit.lat, hit.lon], Math.max(map.getZoom(), 10));
+  setCentre({ lat: hit.lat, lng: hit.lon }, hit.label);
+}
 async function findPlace(text) {
   const q = text.trim(); if (!q || !map) return;
   const m = q.match(PC), api = 'https://api.postcodes.io';
@@ -557,11 +601,8 @@ async function findPlace(text) {
   let hit = null;
   if (m && m[2]) { const j = await get(`${api}/postcodes/${encodeURIComponent(m[1] + m[2])}`); if (j?.result) hit = { lat: j.result.latitude, lon: j.result.longitude, label: j.result.postcode }; }
   else if (m) { const j = await get(`${api}/outcodes/${encodeURIComponent(m[1])}`); if (j?.result) hit = { lat: j.result.latitude, lon: j.result.longitude, label: j.result.outcode }; }
-  else if (!filtered().length) { const j = await get(`${api}/places?q=${encodeURIComponent(q)}&limit=1`); const p = j?.result?.[0]; if (p) hit = { lat: p.latitude, lon: p.longitude, label: p.name_1 }; }
-  if (!hit || hit.lat == null) { if (m || !filtered().length) { $('centreBar').hidden = false; $('centreText').textContent = `Couldn't find "${q}".`; } return; }
-  $('fSearch').value = ''; // the box is free again for site names
-  map.setView([hit.lat, hit.lon], Math.max(map.getZoom(), 10));
-  setCentre({ lat: hit.lat, lng: hit.lon }, hit.label);
+  if (!hit || hit.lat == null) { $('centreBar').hidden = false; $('centreText').textContent = `Couldn't find "${q}".`; return; }
+  goPlace(hit);
 }
 // Search point: tap the map to measure drive times and load parks from there instead of home; "Back to home" clears it.
 let centre = null, centreMarker = null;
