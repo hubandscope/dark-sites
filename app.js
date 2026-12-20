@@ -244,8 +244,8 @@ function osmTiles() {
   let s, w, n, e;
   const d = $('fDrive').value;
   if (d && d !== 'map') {
-    const m = Math.min(+d, 60), road = m <= 40 ? m : 40 + (m - 40) * 95 / 60, dl = road / 1.3 / 111, dn = dl / Math.cos(home.lat / RAD);
-    [s, w, n, e] = [home.lat - dl, home.lon - dn, home.lat + dl, home.lon + dn];
+    const m = Math.min(+d, 60), road = m <= 40 ? m : 40 + (m - 40) * 95 / 60, dl = road / 1.3 / 111, o = origin(), dn = dl / Math.cos(o.lat / RAD);
+    [s, w, n, e] = [o.lat - dl, o.lon - dn, o.lat + dl, o.lon + dn];
   } else {
     if (!map || map.getZoom() < 9) return [];
     const b = map.getBounds(); [s, w, n, e] = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()];
@@ -340,9 +340,9 @@ const colour = v => v == null ? 'var(--line)' : v >= 65 ? 'var(--good)' : v >= 3
 
 // ---------- distance ----------
 function driveMins(s) {
-  if (s.driveMin && !store.get('ds.homeMoved', false)) return s.driveMin; // researched drive time from the default home
-  const R = 6371, dLat = (s.lat - home.lat) / RAD, dLon = (s.lon - home.lon) / RAD;
-  const a = Math.sin(dLat/2)**2 + Math.cos(home.lat/RAD) * Math.cos(s.lat/RAD) * Math.sin(dLon/2)**2;
+  if (s.driveMin && !centre && !store.get('ds.homeMoved', false)) return s.driveMin; // researched drive time from the default home
+  const o = origin(), R = 6371, dLat = (s.lat - o.lat) / RAD, dLon = (s.lon - o.lon) / RAD;
+  const a = Math.sin(dLat/2)**2 + Math.cos(o.lat/RAD) * Math.cos(s.lat/RAD) * Math.sin(dLon/2)**2;
   const km = 2 * R * Math.asin(Math.sqrt(a));
   const road = km * 1.3; // straight line to road distance
   return Math.round(road <= 40 ? road : 40 + (road - 40) / 95 * 60); // ~60 km/h locally, ~95 km/h on main roads beyond
@@ -453,7 +453,7 @@ function showDetail(s) {
       ${s.safety ? `<dt>Safety</dt><dd>${esc(s.safety)}</dd>` : ''}
       ${s.notes ? `<dt>Notes</dt><dd>${esc(s.notes)}</dd>` : ''}
       <dt>Location</dt><dd>${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}${s.postcode ? ' · ' + esc(s.postcode) : ''}</dd>
-      <dt>Drive</dt><dd>About ${fmtDrive(driveMins(s))} from home${s.driveMin && !store.get('ds.homeMoved', false) ? '' : ' (estimate)'}</dd>
+      <dt>Drive</dt><dd>About ${fmtDrive(driveMins(s))} from ${centre ? 'the search point' : 'home'}${s.driveMin && !centre && !store.get('ds.homeMoved', false) ? '' : ' (estimate)'}</dd>
     </dl>
     <div class="links">
       <a href="https://clearoutside.com/forecast/${s.lat.toFixed(2)}/${s.lon.toFixed(2)}" target="_blank" rel="noopener">Clear Outside</a>
@@ -541,12 +541,18 @@ $('btnRed').addEventListener('click', () => {
 });
 ['fStatus', 'fDrive', 'fNight', 'fType', 'fBortle'].forEach(id => $(id).addEventListener('change', () => { store.set('ds.f.' + id, id === 'fNight' ? $(id).checked : $(id).value); render(); refreshSoon(); if (id === 'fDrive' || id === 'fType') loadOsm(); }));
 $('fSearch').addEventListener('input', () => { render(); refreshSoon(); });
-// When the map is moved or tapped, the list switches to "In map view" so it shows that area (pick a drive time to go back).
-function followMap() {
-  if ($('fDrive').value === 'map') return;
-  $('fDrive').value = 'map'; store.set('ds.f.fDrive', 'map');
-  render(); refreshSoon();
+// Search point: tap the map to measure drive times and load parks from there instead of home; "Back to home" clears it.
+let centre = null, centreMarker = null;
+const origin = () => centre || home;
+function setCentre(ll) {
+  centre = ll ? { lat: ll.lat, lon: ll.lng ?? ll.lon } : null;
+  if (centreMarker) { centreMarker.remove(); centreMarker = null; }
+  if (centre) centreMarker = L.marker([centre.lat, centre.lon], { icon: L.divIcon({ className: '', html: '<div class="centre-pin"></div>', iconSize: [26, 26] }), title: 'Search point', interactive: false }).addTo(map);
+  $('centreBar').hidden = !centre; $('tapHint').hidden = !!centre;
+  if (!centre) map.panTo([home.lat, home.lon]);
+  render(); refreshSoon(); loadOsm();
 }
+$('btnBackHome').addEventListener('click', () => setCentre(null));
 // Tapping a site in the list zooms the map to it and opens its popup (the popup links to the details page).
 $('list').addEventListener('click', e => { const b = e.target.closest('button[data-id]'); if (b) zoomTo(b.dataset.id); });
 function zoomTo(id) {
@@ -585,10 +591,9 @@ async function start() {
   map.on('moveend', () => { if ($('fDrive').value === 'map') { render(); refreshSoon(); } loadOsm(); });
   map.on('click', e => {
     if (adding === 'site') { setMode(false); openEditor({}, e.latlng); }
-    else if (adding === 'home') { setMode(false); home = { lat: e.latlng.lat, lon: e.latlng.lng }; store.set('ds.home', home); store.set('ds.homeMoved', true); placeHome(); headerLine(); render(); loadOsm(); }
-    else { followMap(); map.setView(e.latlng, Math.max(map.getZoom(), 10)); } // tap a place: zoom in there and list what's around it
+    else if (adding === 'home') { setMode(false); home = { lat: e.latlng.lat, lon: e.latlng.lng }; store.set('ds.home', home); store.set('ds.homeMoved', true); placeHome(); headerLine(); setCentre(null); }
+    else { map.panTo(e.latlng); setCentre(e.latlng); } // tap a place: search around it
   });
-  map.on('dragstart', followMap); // moving the map by hand switches the list to what's on the map
   placeHome(); headerLine();
   try { curated = window.EMBEDDED_SITES || (await (await fetch('sites.json', { cache: 'no-cache' })).json()).sites || []; } catch { curated = []; }
   await loadSky();

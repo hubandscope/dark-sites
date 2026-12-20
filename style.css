@@ -112,3 +112,7 @@ body.red .score{text-shadow:none}
 .leaflet-popup-content a.pbtn{flex:1;text-align:center;padding:6px 10px;border-radius:8px;background:#1a56c4;color:#fff;font-weight:600;text-decoration:none}
 .leaflet-popup-content a.pbtn+a.pbtn{background:#e8ecf8;color:#1a56c4}
 #list li.nomatch{display:block;padding:12px;color:var(--mute);border:1px dashed var(--line);border-radius:10px}
+.centre-pin{width:26px;height:26px;border-radius:50%;border:3px solid var(--accent);box-shadow:0 0 0 2px #000;background:transparent}
+.centre-pin::after{content:'';display:block;width:6px;height:6px;margin:7px auto;border-radius:50%;background:var(--accent)}
+.centre-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.centre-bar button{padding:4px 10px;font-size:14px}
