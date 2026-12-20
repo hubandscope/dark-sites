@@ -213,12 +213,45 @@ let osm = new Map(), osmBusy = false, osmDone = new Set();
 const OSM_TYPES = { country_park: 'Country park', park: 'Park', common: 'Common', nature_reserve: 'Nature reserve', heath: 'Heath', moor: 'Moorland',
   fell: 'Fell', viewpoint: 'Viewpoint', recreation_ground: 'Recreation ground', camp_site: 'Campsite', caravan_site: 'Caravan and camping site' };
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.openstreetmap.fr/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+// Parks and campsites load in 0.5° tiles: around home for a drive-time filter (up to an hour), else for the map view when zoomed in.
+const OSM_TILE = 0.5;
+let osmAgain = false;
+function osmTiles() {
+  let s, w, n, e;
+  const d = $('fDrive').value;
+  if (d && d !== 'map') {
+    const m = Math.min(+d, 60), road = m <= 40 ? m : 40 + (m - 40) * 95 / 60, dl = road / 1.3 / 111, dn = dl / Math.cos(home.lat / RAD);
+    [s, w, n, e] = [home.lat - dl, home.lon - dn, home.lat + dl, home.lon + dn];
+  } else {
+    if (!map || map.getZoom() < 9) return [];
+    const b = map.getBounds(); [s, w, n, e] = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()];
+  }
+  const out = [];
+  for (let y = Math.floor(s / OSM_TILE); y <= Math.floor(n / OSM_TILE); y++)
+    for (let x = Math.floor(w / OSM_TILE); x <= Math.floor(e / OSM_TILE); x++) out.push([y, x]);
+  return out.length > 24 ? [] : out;
+}
+const wantOsm = () => ['', 'OpenStreetMap', 'Campsites'].includes($('fType').value);
 async function loadOsm() {
-  if (!map || map.getZoom() < 9 || osmBusy) return;
-  const b = map.getBounds(), k = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map(v => (Math.round(v * 4) / 4).toFixed(2)).join(',');
-  if (osmDone.has(k)) return;
-  osmBusy = true; $('osmNote').textContent = 'Loading parks, open ground and campsites…';
-  const bb = `(${b.getSouth().toFixed(3)},${b.getWest().toFixed(3)},${b.getNorth().toFixed(3)},${b.getEast().toFixed(3)})`;
+  if (!wantOsm()) { $('osmNote').textContent = ''; return; }
+  if (osmBusy) { osmAgain = true; return; }
+  const tiles = osmTiles(), todo = tiles.filter(t => !osmDone.has(t.join(',')));
+  if (!tiles.length) { $('osmNote').textContent = $('fType').value ? 'Zoom the map in (or pick a drive time up to an hour) to load parks and campsites.' : ''; return; }
+  if (!todo.length) { $('osmNote').textContent = ''; return; }
+  osmBusy = true; osmAgain = false;
+  let failed = false;
+  for (let i = 0; i < todo.length; i++) {
+    $('osmNote').textContent = `Loading parks, open ground and campsites… ${todo.length > 1 ? `(${i + 1} of ${todo.length})` : ''}`;
+    if (!(await loadOsmTile(todo[i]))) { failed = true; break; }
+    render(); refreshSoon();
+  }
+  $('osmNote').textContent = failed ? 'Parks and campsites could not load just now. Change a filter or move the map to try again.' : '';
+  osmBusy = false;
+  if (osmAgain) loadOsm();
+}
+async function loadOsmTile([ty, tx]) {
+  const k = ty + ',' + tx;
+  const bb = `(${(ty * OSM_TILE).toFixed(2)},${(tx * OSM_TILE).toFixed(2)},${((ty + 1) * OSM_TILE).toFixed(2)},${((tx + 1) * OSM_TILE).toFixed(2)})`;
   const q = `[out:json][timeout:25];(nwr["leisure"~"^(park|common|nature_reserve)$"]["name"]${bb};nwr["designation"="country_park"]${bb};` +
     `nwr["natural"~"^(heath|moor|fell)$"]["name"]${bb};node["tourism"="viewpoint"]["name"]${bb};` +
     `nwr["tourism"~"^(camp_site|caravan_site)$"]["name"]${bb};);out center tags 3000;`;
@@ -242,10 +275,8 @@ async function loadOsm() {
         status: 'candidate', source: camp ? 'Campsites' : 'OpenStreetMap', bortle: null, sqm: null, url: /^https?:\/\//i.test(url) ? url.replace(/^http:/i, 'https:') : '' });
     }
     osmDone.add(k);
-    $('osmNote').textContent = '';
-  } catch { $('osmNote').textContent = 'Parks and campsites could not load just now. Zoom or pan to try again.'; }
-  osmBusy = false;
-  render(); refreshSoon();
+    return true;
+  } catch { return false; }
 }
 
 const near = (a, b) => Math.abs(a.lat - b.lat) < 0.004 && Math.abs(a.lon - b.lon) < 0.006;
@@ -470,7 +501,7 @@ $('btnRed').addEventListener('click', () => {
   const on = document.body.classList.toggle('red');
   $('btnRed').setAttribute('aria-pressed', on); store.set('ds.red', on);
 });
-['fStatus', 'fDrive', 'fNight', 'fType', 'fBortle'].forEach(id => $(id).addEventListener('change', () => { store.set('ds.f.' + id, id === 'fNight' ? $(id).checked : $(id).value); render(); refreshSoon(); }));
+['fStatus', 'fDrive', 'fNight', 'fType', 'fBortle'].forEach(id => $(id).addEventListener('change', () => { store.set('ds.f.' + id, id === 'fNight' ? $(id).checked : $(id).value); render(); refreshSoon(); if (id === 'fDrive' || id === 'fType') loadOsm(); }));
 $('fSearch').addEventListener('input', () => { render(); refreshSoon(); });
 $('list').addEventListener('click', e => { const b = e.target.closest('button[data-id]'); if (b) openDetail(b.dataset.id); });
 $('btnExport').addEventListener('click', async () => {
@@ -496,10 +527,10 @@ async function start() {
     { maxZoom: 16, attribution: 'Tiles © Esri, HERE, Garmin, © OpenStreetMap contributors', ...extra });
   const dark = L.layerGroup([esri('Canvas/World_Dark_Gray_Base'), esri('Canvas/World_Dark_Gray_Reference', { pane: 'overlayPane' })]).addTo(map);
   L.control.layers({ Dark: dark, Streets: esri('World_Street_Map', { maxZoom: 18 }), Satellite: esri('World_Imagery', { maxZoom: 18 }) }).addTo(map);
-  map.on('moveend', () => { if ($('fDrive').value === 'map') { render(); refreshSoon(); } if (['', 'OpenStreetMap', 'Campsites'].includes($('fType').value)) loadOsm(); });
+  map.on('moveend', () => { if ($('fDrive').value === 'map') { render(); refreshSoon(); } loadOsm(); });
   map.on('click', e => {
     if (adding === 'site') { setMode(false); openEditor({}, e.latlng); }
-    else if (adding === 'home') { setMode(false); home = { lat: e.latlng.lat, lon: e.latlng.lng }; store.set('ds.home', home); store.set('ds.homeMoved', true); placeHome(); headerLine(); render(); }
+    else if (adding === 'home') { setMode(false); home = { lat: e.latlng.lat, lon: e.latlng.lng }; store.set('ds.home', home); store.set('ds.homeMoved', true); placeHome(); headerLine(); render(); loadOsm(); }
   });
   placeHome(); headerLine();
   try { curated = window.EMBEDDED_SITES || (await (await fetch('sites.json', { cache: 'no-cache' })).json()).sites || []; } catch { curated = []; }
@@ -509,6 +540,7 @@ async function start() {
   refreshScores();
   loadDsd().then(() => { render(); route(); refreshScores(); });
   loadNnr().then(() => { render(); route(); refreshScores(); });
+  loadOsm();
   setInterval(() => { headerLine(); refreshScores(); }, 30 * 6e4);
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
