@@ -201,7 +201,7 @@
       "sqm": 20.7,
       "access": "open",
       "accessNote": "Open all year; no overnight sleeping in car",
-      "parking": "Pay and display \u00a33.50/day by the summit",
+      "parking": "Pay and display £3.50/day by the summit",
       "notes": "Horizon: Hilltop, all-round views. Suitability 8/10. Light-pollution zone 4b, SQM estimate 20.5-20.9. Postcode CV47 2AB.",
       "status": "candidate",
       "url": "https://countryparks.warwickshire.gov.uk/burtondassett"
@@ -685,6 +685,21 @@
       "notes": "Horizon: Hillside wood with views. Suitability 2/10. Light-pollution zone 5b, SQM estimate 19.5-20.0.",
       "status": "candidate",
       "url": ""
+    },
+    {
+      "id": "camp-hoar-park-farm",
+      "name": "Hoar Park Farm campsite",
+      "owner": "Hoar Park Farm (Camping and Caravanning Club certificated site)",
+      "type": "Campsite",
+      "lat": 52.5294,
+      "lon": -1.6026,
+      "access": "open",
+      "accessNote": "Open overnight if you book a pitch. Small certificated site; book through the Camping and Caravanning Club or Pitchup.",
+      "parking": "On site",
+      "notes": "Added by hand: not mapped as a campsite in OpenStreetMap. Pin is the farm on the B4114 near Ansley (CV10 0QU).",
+      "status": "candidate",
+      "source": "Campsites",
+      "url": "https://www.campingandcaravanningclub.co.uk/campsites/uk/warwickshire/nuneaton/hoarparkfarm"
     }
   ]
 }
