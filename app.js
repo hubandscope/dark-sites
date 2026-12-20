@@ -196,7 +196,8 @@ function loadSky() {
     img.src = g.png;
   });
 }
-const bortleOf = q => q >= 21.75 ? 1 : q >= 21.6 ? 2 : q >= 21.3 ? 3 : q >= 20.4 ? 4 : q >= 19.1 ? 5 : q >= 18.5 ? 6 : q >= 18 ? 7 : q >= 17.5 ? 8 : 9;
+// Usual SQM to Bortle bands (as on lightpollutionmap.info)
+const bortleOf = q => q >= 21.99 ? 1 : q >= 21.89 ? 2 : q >= 21.69 ? 3 : q >= 20.49 ? 4 : q >= 19.5 ? 5 : q >= 18.94 ? 6 : q >= 18.38 ? 7 : q >= 17.8 ? 8 : 9;
 function skyAt(lat, lon) {
   const g = window.UK_SKY; if (!skyData || !g) return null;
   const r = Math.floor((g.lat0 + g.rows * g.step - lat) / g.step), c = Math.floor((lon - g.lon0) / g.step);
