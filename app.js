@@ -212,6 +212,7 @@ const siteSqm = s => s.sqm || skyAt(s.lat, s.lon)?.sqm || null;
 let osm = new Map(), osmBusy = false, osmDone = new Set();
 const OSM_TYPES = { country_park: 'Country park', park: 'Park', common: 'Common', nature_reserve: 'Nature reserve', heath: 'Heath', moor: 'Moorland',
   fell: 'Fell', viewpoint: 'Viewpoint', recreation_ground: 'Recreation ground', camp_site: 'Campsite', caravan_site: 'Caravan and camping site' };
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.openstreetmap.fr/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 async function loadOsm() {
   if (!map || map.getZoom() < 9 || osmBusy) return;
   const b = map.getBounds(), k = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map(v => (Math.round(v * 4) / 4).toFixed(2)).join(',');
@@ -219,10 +220,14 @@ async function loadOsm() {
   osmBusy = true; $('osmNote').textContent = 'Loading parks, open ground and campsites…';
   const bb = `(${b.getSouth().toFixed(3)},${b.getWest().toFixed(3)},${b.getNorth().toFixed(3)},${b.getEast().toFixed(3)})`;
   const q = `[out:json][timeout:25];(nwr["leisure"~"^(park|common|nature_reserve)$"]["name"]${bb};nwr["designation"="country_park"]${bb};` +
-    `nwr["natural"~"^(heath|moor|fell)$"]["name"]${bb};node["tourism"="viewpoint"]["name"]${bb};nwr["landuse"="recreation_ground"]["name"]${bb};` +
-    `nwr["tourism"~"^(camp_site|caravan_site)$"]["name"]${bb};);out center tags 1000;`;
+    `nwr["natural"~"^(heath|moor|fell)$"]["name"]${bb};node["tourism"="viewpoint"]["name"]${bb};` +
+    `nwr["tourism"~"^(camp_site|caravan_site)$"]["name"]${bb};);out center tags 3000;`;
   try {
-    const j = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q) }).then(r => r.ok ? r.json() : Promise.reject(r.status));
+    let j = null;
+    for (const ep of OVERPASS) { // the main server is often busy, so fall back to mirrors
+      try { const r = await fetch(ep, { method: 'POST', body: 'data=' + encodeURIComponent(q) }); if (r.ok) { j = JSON.parse(await r.text()); break; } } catch { /* try the next one */ }
+    }
+    if (!j) throw new Error('no Overpass server answered');
     for (const e of j.elements || []) {
       const t = e.tags || {}, lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon;
       if (!t.name || lat == null || /^(private|no)$/.test(t.access || '')) continue;
