@@ -1,4 +1,4 @@
-const BUILD = '2026-12-20 17:30'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-20 17:50'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -92,8 +92,11 @@ const hhmm = d => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-di
 // ---------- forecast ----------
 // Open-Meteo takes many locations in one request, so forecasts are fetched in batches,
 // only for the sites being shown (nearest first) plus any site page that is open.
-const fcKey = s => `${s.lat.toFixed(2)},${s.lon.toFixed(2)}`;
-const fcFresh = s => { const h = forecasts[fcKey(s)]; return !!h && Date.now() - h.at < 36e5; };
+// Sites share one forecast per 0.1° square (about 7 by 11 km) and keep it for two hours, to stay inside Open-Meteo's free daily allowance.
+const fcKey = s => `${s.lat.toFixed(1)},${s.lon.toFixed(1)}`;
+const fcFresh = s => { const h = forecasts[fcKey(s)]; return !!h && Date.now() - h.at < 72e5; };
+let fcBlocked = store.get('ds.fcBlocked', 0); // set when Open-Meteo says the allowance is used up; no retries for 15 minutes
+const fcLimited = () => Date.now() - fcBlocked < 9e5;
 const getFc = s => { const h = forecasts[fcKey(s)]; return h ? (fcFresh(s) ? h : { ...h, stale: true }) : null; };
 const HOURLY = '&hourly=cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,wind_speed_10m,temperature_2m,dew_point_2m,relative_humidity_2m,precipitation_probability' +
   '&wind_speed_unit=mph&timeformat=unixtime&forecast_days=2&past_hours=12';
@@ -101,16 +104,17 @@ const toHours = h => h.time.map((t, j) => ({ t: t * 1000, cloud: h.cloud_cover[j
   high: h.cloud_cover_high[j], wind: h.wind_speed_10m[j], temp: h.temperature_2m[j], dew: h.dew_point_2m[j],
   rh: h.relative_humidity_2m?.[j], rain: h.precipitation_probability?.[j], seeing: null, transp: null }));
 async function fetchForecasts(sites) {
+  if (fcLimited()) return;
   const need = [...new Map(sites.filter(s => !fcFresh(s)).map(s => [fcKey(s), s])).values()];
   for (let i = 0; i < need.length; i += 50) {
     const batch = need.slice(i, i + 50);
     try {
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${batch.map(s => s.lat.toFixed(3)).join(',')}` +
-        `&longitude=${batch.map(s => s.lon.toFixed(3)).join(',')}` + HOURLY;
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${batch.map(s => s.lat.toFixed(1)).join(',')}` +
+        `&longitude=${batch.map(s => s.lon.toFixed(1)).join(',')}` + HOURLY;
       let j = await fetch(url).then(r => r.ok ? r.json() : Promise.reject(r.status));
       if (!Array.isArray(j)) j = [j];
       j.forEach((d, n) => { if (d?.hourly) forecasts[fcKey(batch[n])] = { at: Date.now(), hours: toHours(d.hourly) }; });
-    } catch { /* offline: keep whatever we had */ }
+    } catch (e) { if (e === 429) { fcBlocked = Date.now(); store.set('ds.fcBlocked', fcBlocked); break; } /* otherwise offline: keep whatever we had */ }
   }
   for (const k in forecasts) if (Date.now() - forecasts[k].at > 2 * 864e5) delete forecasts[k];
   store.set('ds.fc', forecasts);
@@ -421,7 +425,7 @@ async function render() {
 // Weather for a site's popup: tonight's dark hours at that spot.
 function popupWx(s) {
   const w = darkWindow(s.lat, s.lon); if (!w) return '';
-  if (!getFc(s)) return 'Weather loading…<br>';
+  if (!getFc(s)) return fcLimited() ? 'Weather unavailable: today\'s free forecast allowance is used up<br>' : 'Weather loading…<br>';
   const t = wxSummary(s, w);
   return t ? `<span class="pwx-t">Tonight: ${esc(t)}</span><br>` : '';
 }
@@ -454,7 +458,8 @@ async function weatherLine(o, w) {
   const el = $('weather'); if (!w) { el.textContent = ''; return; }
   const spot = { lat: o.lat, lon: o.lon };
   if (!fcFresh(spot)) { el.textContent = 'Weather loading…'; await fetchForecasts([spot]); if (origin() !== o) return; }
-  const txt = wxSummary(spot, w);
+  const txt = getFc(spot) ? wxSummary(spot, w) : '';
+  if (!txt && fcLimited()) { el.textContent = 'Weather unavailable: today\'s free forecast allowance is used up. It resets overnight.'; return; }
   el.textContent = txt ? `Tonight${centre ? ' here' : ''}: ${txt}` : '';
 }
 function wxSummary(spot, w) {
