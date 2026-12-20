@@ -18,12 +18,27 @@ let home = store.get('ds.home', { lat: 52.282, lon: -1.584 }); // default: Warwi
 let forecasts = store.get('ds.fc', {});         // key -> {at, hours:[...]}
 let markers = {}, homeMarker, map, adding = false, editingId = null;
 
+// The merged list is cached and only rebuilt when a source changes; duplicates are found with a coarse grid, not by comparing every pair.
+let baseKey = '', baseSites = [];
 const allSites = () => {
-  const byId = new Map(curated.map(s => [s.id, s]));
-  for (const s of dsd) if (!curated.some(c => near(c, s))) byId.set(s.id, s);
-  for (const s of nnr) if (!curated.some(c => near(c, s)) && !dsd.some(c => near(c, s))) byId.set(s.id, s);
-  for (const s of osm.values()) if (!byId.has(s.id) && !curated.some(c => near(c, s)) && !dsd.some(c => near(c, s)) && !nnr.some(c => near(c, s))) byId.set(s.id, s);
-  for (const s of local) byId.set(s.id, s.deleted ? null : s);
+  const key = [curated.length, dsd.length, nnr.length, osm.size].join('|');
+  if (key !== baseKey || baseSites.src !== curated) {
+    const grid = new Map(), cell = (la, lo) => Math.round(la * 100) + ':' + Math.round(lo * 100);
+    const taken = p => { const r = Math.round(p.lat * 100), c = Math.round(p.lon * 100);
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const q of grid.get((r + i) + ':' + (c + j)) || []) if (near(q, p)) return true; return false; };
+    const put = p => { const k = cell(p.lat, p.lon); (grid.get(k) || grid.set(k, []).get(k)).push(p); };
+    const byId = new Map();
+    for (const x of curated) { byId.set(x.id, x); put(x); }
+    for (const list of [dsd, nnr, [...osm.values()]]) {
+      const add = list.filter(x => !byId.has(x.id) && !taken(x));
+      for (const x of add) byId.set(x.id, x);
+      for (const x of add) put(x); // a source's own entries are not deduped against each other
+    }
+    baseSites = [...byId.values()]; baseSites.src = curated; baseKey = key;
+  }
+  if (!local.length) return baseSites;
+  const byId = new Map(baseSites.map(x => [x.id, x]));
+  for (const x of local) byId.set(x.id, x.deleted ? null : x);
   return [...byId.values()].filter(Boolean);
 };
 
@@ -213,7 +228,15 @@ const siteSqm = s => s.sqm || skyAt(s.lat, s.lon)?.sqm || null;
 let osm = new Map(), osmBusy = false, osmDone = new Set();
 const OSM_TYPES = { country_park: 'Country park', park: 'Park', common: 'Common', nature_reserve: 'Nature reserve', heath: 'Heath', moor: 'Moorland',
   fell: 'Fell', viewpoint: 'Viewpoint', recreation_ground: 'Recreation ground', camp_site: 'Campsite', caravan_site: 'Caravan and camping site' };
-const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.openstreetmap.fr/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+// Overpass servers, best first. One that fails or is slow drops to the back for the rest of the visit.
+const OVERPASS = store.get('ds.overpass', ['https://overpass.openstreetmap.fr/api/interpreter', 'https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter']);
+// Tiles are kept on the device for 30 days (IndexedDB), so an area loads instantly after the first time.
+const OSM_DAYS = 30;
+const idb = (() => { let p; return () => p ||= new Promise(res => { try { const r = indexedDB.open('dark-sites', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('osm'); r.onsuccess = () => res(r.result); r.onerror = () => res(null); } catch { res(null); } }); })();
+async function tileGet(k) { const db = await idb(); if (!db) return null;
+  return new Promise(res => { try { const q = db.transaction('osm').objectStore('osm').get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); } catch { res(null); } }); }
+async function tilePut(k, v) { const db = await idb(); if (!db) return; try { db.transaction('osm', 'readwrite').objectStore('osm').put(v, k); } catch {} }
 // Parks and campsites load in 0.5° tiles: around home for a drive-time filter (up to an hour), else for the map view when zoomed in.
 const OSM_TILE = 0.5;
 let osmAgain = false;
@@ -240,26 +263,34 @@ async function loadOsm() {
   if (!tiles.length) { $('osmNote').textContent = $('fType').value ? 'Zoom the map in (or pick a drive time up to an hour) to load parks and campsites.' : ''; return; }
   if (!todo.length) { $('osmNote').textContent = ''; return; }
   osmBusy = true; osmAgain = false;
-  let failed = false;
-  for (let i = 0; i < todo.length; i++) {
-    $('osmNote').textContent = `Loading parks, open ground and campsites… ${todo.length > 1 ? `(${i + 1} of ${todo.length})` : ''}`;
-    if (!(await loadOsmTile(todo[i]))) { failed = true; break; }
-    render(); refreshSoon();
-  }
-  $('osmNote').textContent = failed ? 'Parks and campsites could not load just now. Change a filter or move the map to try again.' : '';
+  let failed = false, done = 0, next = 0, shown = 0;
+  const note = () => { $('osmNote').textContent = todo.length > 1 ? `Loading parks, open ground and campsites… (${done} of ${todo.length})` : 'Loading parks, open ground and campsites…'; };
+  const paint = () => { if (Date.now() - shown > 700) { shown = Date.now(); render(); refreshSoon(); } };
+  note();
+  // Tiles saved on the device first, then three downloads at a time.
+  const worker = async () => { while (next < todo.length) { const t = todo[next++]; if (await loadOsmTile(t)) { done++; note(); paint(); } else failed = true; } };
+  await Promise.all([worker(), worker(), worker()]);
+  render(); refreshSoon();
+  $('osmNote').textContent = failed ? 'Some parks and campsites could not load just now. Change a filter or move the map to try again.' : '';
   osmBusy = false;
   if (osmAgain) loadOsm();
 }
 async function loadOsmTile([ty, tx]) {
   const k = ty + ',' + tx;
+  const saved = await tileGet(k);
+  if (saved && Date.now() - saved.at < OSM_DAYS * 864e5) { for (const x of saved.sites) osm.set(x.id, x); osmDone.add(k); return true; }
+  const got = [];
   const bb = `(${(ty * OSM_TILE).toFixed(2)},${(tx * OSM_TILE).toFixed(2)},${((ty + 1) * OSM_TILE).toFixed(2)},${((tx + 1) * OSM_TILE).toFixed(2)})`;
   const q = `[out:json][timeout:25];(nwr["leisure"~"^(park|common|nature_reserve)$"]["name"]${bb};nwr["designation"="country_park"]${bb};` +
     `nwr["natural"~"^(heath|moor|fell)$"]["name"]${bb};node["tourism"="viewpoint"]["name"]${bb};` +
     `nwr["tourism"~"^(camp_site|caravan_site)$"]["name"]${bb};);out center tags 3000;`;
   try {
     let j = null;
-    for (const ep of OVERPASS) { // the main server is often busy, so fall back to mirrors
-      try { const r = await fetch(ep, { method: 'POST', body: 'data=' + encodeURIComponent(q), signal: AbortSignal.timeout(20000) }); if (r.ok) { j = JSON.parse(await r.text()); break; } } catch { /* try the next one */ }
+    for (const ep of [...OVERPASS]) {
+      const t0 = Date.now();
+      try { const r = await fetch(ep, { method: 'POST', body: 'data=' + encodeURIComponent(q), signal: AbortSignal.timeout(9000) }); if (r.ok) j = JSON.parse(await r.text()); } catch { /* try the next one */ }
+      if (!j || Date.now() - t0 > 5000) { OVERPASS.push(...OVERPASS.splice(OVERPASS.indexOf(ep), 1)); store.set('ds.overpass', OVERPASS); }
+      if (j) break;
     }
     if (!j) throw new Error('no Overpass server answered');
     for (const e of j.elements || []) {
@@ -268,13 +299,15 @@ async function loadOsmTile([ty, tx]) {
       const camp = /^(camp_site|caravan_site)$/.test(t.tourism || '');
       const kind = camp ? t.tourism : t.designation === 'country_park' ? 'country_park' : t.leisure || t.natural || t.landuse || (t.tourism === 'viewpoint' ? 'viewpoint' : '');
       const url = (t.website || t['contact:website'] || '').trim();
-      osm.set('osm-' + e.type[0] + e.id, { id: 'osm-' + e.type[0] + e.id, name: t.name, lat: +lat.toFixed(5), lon: +lon.toFixed(5),
+      got.push({ id: 'osm-' + e.type[0] + e.id, name: t.name, lat: +lat.toFixed(5), lon: +lon.toFixed(5),
         type: OSM_TYPES[kind] || 'Open ground', owner: t.operator || '', access: camp ? 'open' : t.opening_hours && /dusk|sunset/i.test(t.opening_hours) ? 'closed' : 'unknown',
         accessNote: camp ? 'Open overnight if you book a pitch. ' + (t.phone ? 'Phone ' + t.phone + '. ' : '') + 'Ask about site lighting and late arrivals.'
           : t.opening_hours ? 'Opening hours: ' + t.opening_hours : 'Not recorded. Check before going at night.',
         notes: 'From OpenStreetMap. Pin is ' + (e.type === 'node' ? 'the mapped point.' : 'the middle of the area, not the car park.'),
         status: 'candidate', source: camp ? 'Campsites' : 'OpenStreetMap', bortle: null, sqm: null, url: /^https?:\/\//i.test(url) ? url.replace(/^http:/i, 'https:') : '' });
     }
+    for (const x of got) osm.set(x.id, x);
+    tilePut(k, { at: Date.now(), sites: got });
     osmDone.add(k);
     return true;
   } catch { return false; }
