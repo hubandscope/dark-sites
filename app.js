@@ -369,12 +369,12 @@ async function render() {
     // Weather first (in bands of 10, as nearby sites share the forecast), then darker sky, then shorter drive.
     .sort((a, b) => Math.round((b.sc?.score ?? -10) / 10) - Math.round((a.sc?.score ?? -10) / 10) || (b.s.sqm || 0) - (a.s.sqm || 0) || driveMins(a.s) - driveMins(b.s));
   $('list').innerHTML = rows.map(({ s, sc }) => `<li><button type="button" data-id="${esc(s.id)}">
-      <span class="score" style="background:${colour(sc?.score)}">${sc?.score ?? '–'}</span>
+      <span class="score b${siteBortle(s) || 0}" style="--sc:${colour(sc?.score)}" title="Left: tonight ${sc?.score ?? 'no forecast'}. Right: sky Bortle ${siteBortle(s) || 'unknown'}">${sc?.score ?? '–'}</span>
       <span class="sname">${esc(s.name)}</span>
       <span class="smeta">${esc(STATUS[s.status] || 'Candidate')} · about ${fmtDrive(driveMins(s))} · ${siteBortle(s) ? 'Bortle ' + esc(siteBortle(s)) : 'Bortle ?'} · ${esc((s.type || 'My site').replace(/ \(.*\)/, ''))} · ${esc(ACCESS[s.access] || 'Access unknown')}</span>
     </button></li>`).join('');
   for (const { s, sc } of rows) {
-    const icon = L.divIcon({ className: '', html: `<div class="pin" style="background:${colour(sc?.score)}"></div>`, iconSize: [22, 22] });
+    const icon = L.divIcon({ className: '', html: `<div class="pin b${siteBortle(s) || 0}" style="--sc:${colour(sc?.score)}"></div>`, iconSize: [22, 22] });
     if (markers[s.id]) markers[s.id].setLatLng([s.lat, s.lon]).setIcon(icon);
     else markers[s.id] = L.marker([s.lat, s.lon], { icon, title: s.name }).addTo(map)
       .bindPopup(() => `<b>${esc(s.name)}</b><br>${scores[s.id]?.score ?? '–'} tonight · about ${fmtDrive(driveMins(s))}<br>
