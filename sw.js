@@ -1,5 +1,5 @@
 // Offline cache: app shell and libraries cache-first, sites.json network-first.
-const CACHE = 'dark-sites-v3';
+const CACHE = 'dark-sites-v4';
 const SHELL = ['./', './index.html', './style.css', './app.js', './sites.json', './manifest.webmanifest', './icon.svg',
   'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css',
   'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js',
@@ -16,8 +16,9 @@ self.addEventListener('fetch', e => {
     e.respondWith(fetch(e.request).then(r => { const c = r.clone(); caches.open(CACHE).then(x => x.put(e.request, c)); return r; }).catch(() => caches.match(e.request)));
     return;
   }
-  e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request).then(r => {
-    if (r.ok || r.type === 'opaque') { const c = r.clone(); caches.open(tile ? CACHE + '-tiles' : CACHE).then(x => x.put(e.request, c)); }
-    return r;
-  })));
+  // Map tiles and libraries: cache first. The app's own files: network first, so updates show at once.
+  const own = u.origin === location.origin;
+  const save = r => { if (r.ok || r.type === 'opaque') { const c = r.clone(); caches.open(tile ? CACHE + '-tiles' : CACHE).then(x => x.put(e.request, c)); } return r; };
+  if (own) { e.respondWith(fetch(e.request).then(save).catch(() => caches.match(e.request))); return; }
+  e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request).then(save)));
 });
