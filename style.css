@@ -134,3 +134,5 @@ body.red .score{text-shadow:none}
 #list li.nomatch{grid-template-columns:none}
 #list .fav{display:flex;align-items:center;justify-content:center;text-align:center;line-height:1;min-height:0;width:100%}
 .pwx-t{font-size:12px;color:#333}
+.legend .bkey{display:grid;gap:4px}
+.legend .keys{display:flex;flex-wrap:wrap;gap:4px 8px}
