@@ -436,6 +436,7 @@ function showDetail(s) {
     <div class="links top">
       <a class="primary" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Directions</a>
       <a href="https://maps.apple.com/?daddr=${s.lat},${s.lon}" target="_blank" rel="noopener">Apple Maps</a>
+      <a href="https://www.google.com/maps/search/campsites/@${s.lat},${s.lon},12z" target="_blank" rel="noopener">Campsites nearby</a>
       <a href="${staysUrl(s)}" target="_blank" rel="noopener">Airbnb stays nearby</a>
     </div>
     <p class="verdict"><b style="color:${colour(sc.score)}">${sc.score ?? '–'}</b> ${esc(verdict)}</p>
