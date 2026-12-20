@@ -566,6 +566,8 @@ function placeHome() {
 async function start() {
   if (store.get('ds.red', false)) { document.body.classList.add('red'); $('btnRed').setAttribute('aria-pressed', 'true'); }
   for (const id of ['fStatus', 'fDrive', 'fType', 'fBortle']) { const v = store.get('ds.f.' + id, null); if (v !== null) $(id).value = v; }
+  // Martin's rule is Bortle 6 or darker; an early version saved "5" by default, so move that on once.
+  if (!store.get('ds.bortle6', false)) { if ($('fBortle').value === '5') { $('fBortle').value = '6'; store.set('ds.f.fBortle', '6'); } store.set('ds.bortle6', true); }
   if (!store.get('ds.viewMode', false)) { $('fDrive').value = 'map'; store.set('ds.f.fDrive', 'map'); store.set('ds.viewMode', true); } // follow the map by default
   $('fNight').checked = store.get('ds.f.fNight', true);
   map = L.map('map', { zoomControl: true }).setView([home.lat, home.lon], 10);
