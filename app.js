@@ -1,4 +1,4 @@
-const BUILD = '2026-12-20 17:50'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-20 18:40'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -411,6 +411,7 @@ async function render() {
       <span class="smeta">${esc(STATUS[s.status] || 'Candidate')} · about ${fmtDrive(driveMins(s))} · ${siteBortle(s) ? 'Bortle ' + esc(siteBortle(s)) : 'Bortle ?'} · ${esc((s.type || 'My site').replace(/ \(.*\)/, ''))} · ${esc(ACCESS[s.access] || 'Access unknown')}</span>
     </button>${favBtn(s)}<a class="dlink" href="#site-${encodeURIComponent(s.id)}" aria-label="Details for ${esc(s.name)}">Details</a></li>`).join('') ||
     (allSites().length ? `<li class="nomatch">${$('fType').value === 'fav' ? 'No favourites yet. Tap ☆ next to a site to add it.' : 'No sites match these filters. Try another Type, a longer drive, or Darkness set to Bortle 6 or Any.'}</li>` : '');
+  $('tabCount').textContent = rows.length ? `(${rows.length})` : '';
   for (const { s, sc } of rows) {
     const icon = L.divIcon({ className: '', html: `<div class="pin b${siteBortle(s) || 0}" style="--sc:${colour(sc?.score)}"></div>`, iconSize: [22, 22] });
     if (markers[s.id]) markers[s.id].setLatLng([s.lat, s.lon]).setIcon(icon);
@@ -594,9 +595,32 @@ $('eDelete').addEventListener('click', () => {
   $('editor').close(); refreshScores();
 });
 
+// ---------- phone layout ----------
+// On a narrow screen the map, the list and the filters each get the whole screen; the bar at the bottom switches between them.
+const phone = matchMedia('(max-width:800px)');
+function setTab(t) {
+  document.body.classList.remove('tab-map', 'tab-list', 'tab-filters');
+  document.body.classList.add('tab-' + t);
+  for (const b of $('tabs').children) b.setAttribute('aria-pressed', b.dataset.tab === t);
+  if (t === 'map') setTimeout(() => map?.invalidateSize(), 0);
+}
+$('tabs').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (b) setTab(b.dataset.tab); });
+// The search box sits under the header on a phone, so it is there for both the map and the list.
+function placeSearch() {
+  const w = document.querySelector('.search-wrap');
+  if (phone.matches) {
+    let bar = $('mobileSearch');
+    if (!bar) { bar = document.createElement('div'); bar.id = 'mobileSearch'; document.querySelector('header').after(bar); }
+    bar.append(w);
+  } else { document.querySelector('.filters').prepend(w); $('mobileSearch')?.remove(); }
+  map?.invalidateSize();
+}
+phone.addEventListener('change', placeSearch);
+setTab('map'); placeSearch();
+
 // ---------- controls ----------
 function setMode(m) {
-  adding = m; $('mapHint').hidden = !m;
+  adding = m; $('mapHint').hidden = !m; if (m) setTab('map');
   $('mapHint').textContent = m === 'home' ? 'Tap the map where home is.' : "Tap the map where the site's car park is.";
 }
 $('btnAdd').addEventListener('click', () => setMode(adding === 'site' ? false : 'site'));
@@ -657,6 +681,7 @@ function showPlaces(items) {
 }
 function goPlace(hit) {
   $('fSearch').value = ''; render(); // the box is free again for site names
+  setTab('map');
   map.setView([hit.lat, hit.lon], Math.max(map.getZoom(), 10));
   setCentre({ lat: hit.lat, lng: hit.lon }, hit.label);
 }
@@ -689,6 +714,7 @@ $('list').addEventListener('click', e => { const b = e.target.closest('button[da
 function zoomTo(id) {
   const s = allSites().find(x => x.id === id);
   if (!s || !map) return openDetail(id);
+  setTab('map'); map.invalidateSize();
   const r = $('map').getBoundingClientRect();
   if (r.bottom < 0 || r.top > innerHeight) $('map').scrollIntoView({ behavior: 'smooth', block: 'start' });
   map.setView([s.lat, s.lon], Math.max(map.getZoom(), 13));
