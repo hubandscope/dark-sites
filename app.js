@@ -1,4 +1,4 @@
-const BUILD = '2026-12-20 17:15'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-20 17:25'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -431,13 +431,28 @@ let refreshTimer;
 const refreshSoon = () => { clearTimeout(refreshTimer); refreshTimer = setTimeout(refreshScores, 400); };
 
 function headerLine() {
-  const w = darkWindow(home.lat, home.lon), now = new Date(), m = SunCalc.getMoonIllumination(now);
-  const t = SunCalc.getMoonTimes(now, home.lat, home.lon);
+  const o = origin(), w = darkWindow(o.lat, o.lon), now = new Date(), m = SunCalc.getMoonIllumination(now);
+  const t = SunCalc.getMoonTimes(now, o.lat, o.lon);
   const kind = w?.lim === -18 ? 'Astronomical darkness' : 'Nautical darkness (no full darkness this time of year)';
   $('tonight').textContent = w
     ? `${kind} ${hhmm(w.from)} to ${hhmm(w.to)} · Moon ${Math.round(m.fraction * 100)}% lit` +
       (t.rise ? `, rises ${hhmm(t.rise)}` : '') + (t.set ? `, sets ${hhmm(t.set)}` : '')
     : 'No darkness tonight at this latitude';
+  weatherLine(o, w);
+}
+// Tonight's weather at home (or the search point) over the darkness window: cloud, wind, temperature, dew point, rain.
+async function weatherLine(o, w) {
+  const el = $('weather'); if (!w) { el.textContent = ''; return; }
+  const spot = { lat: o.lat, lon: o.lon };
+  if (!fcFresh(spot)) { el.textContent = 'Weather loading…'; await fetchForecasts([spot]); if (origin() !== o) return; }
+  const hs = (getFc(spot)?.hours || []).filter(h => h.t >= +w.from && h.t <= +w.to);
+  if (!hs.length) { el.textContent = ''; return; }
+  const avg = k => Math.round(hs.reduce((a, h) => a + (h[k] ?? 0), 0) / hs.length);
+  const min = k => Math.round(Math.min(...hs.map(h => h[k])));
+  const maxOf = k => Math.round(Math.max(...hs.map(h => h[k] ?? 0)));
+  const clearest = Math.min(...hs.map(h => h.cloud)), dewGap = Math.min(...hs.map(h => h.temp - h.dew));
+  el.textContent = `Tonight${centre ? ' here' : ''}: cloud ${avg('cloud')}% (low ${avg('low')}%, lowest ${Math.round(clearest)}%) · wind up to ${maxOf('wind')} mph · ` +
+    `${min('temp')}°C, dew point ${min('dew')}°C${dewGap < 2 ? ' (dew likely)' : ''} · rain chance up to ${maxOf('rain')}%`;
 }
 
 function openDetail(id) { location.hash = 'site-' + id; }
@@ -645,6 +660,7 @@ function setCentre(ll, label) {
   if (centreMarker) { centreMarker.remove(); centreMarker = null; }
   if (centre) centreMarker = L.marker([centre.lat, centre.lon], { icon: L.divIcon({ className: '', html: '<div class="centre-pin"></div>', iconSize: [26, 26] }), title: 'Search point', interactive: false }).addTo(map);
   $('centreBar').hidden = !centre; $('tapHint').hidden = !!centre;
+  headerLine();
   $('centreText').textContent = centre ? `Drive times are from ${label || 'the point you tapped'}.` : '';
   if (!centre) map.panTo([home.lat, home.lon]);
   render(); refreshSoon(); loadOsm();
