@@ -1,4 +1,4 @@
-const BUILD = '2026-12-20 16:10'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-20 16:25'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -166,7 +166,7 @@ const titleCase = t => t.toLowerCase().replace(/(^|[\s(-])([a-z])/g, (m, p, c) =
 let nnr = store.get('ds.nnr', { at: 0, sites: [] }).sites;
 // UK campsites from Overture Maps open data (built into data/campsites-uk.json; the PC copy has it embedded).
 let ovc = [];
-const OV_TYPE = { c: 'Campsite', r: 'Caravan park', h: 'Holiday park' };
+const OV_TYPE = { c: 'Campsite', r: 'Caravan park', h: 'Holiday park', g: 'Glamping' };
 async function loadCamps() {
   let doc = window.EMBEDDED_CAMPS;
   if (!doc) try { doc = await fetch('data/campsites-uk.json').then(r => r.ok ? r.json() : null); } catch { doc = null; }
