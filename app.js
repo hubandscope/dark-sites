@@ -1,0 +1,308 @@
+// Dark Sites: personal directory of dark-sky observing sites with a tonight score.
+// Sites come from sites.json (curated) plus sites added on this device (localStorage).
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+};
+const DIRS = ['N','NE','E','SE','S','SW','W','NW'];
+const ACCESS = { open:'Open after dark', permit:'Permit or permission needed', members:'Members only', closed:'Closed after dusk', unknown:'Unknown' };
+const STATUS = { candidate:'Candidate', verified:'Verified by visit', rejected:'Rejected' };
+const RAD = 180 / Math.PI;
+
+let curated = [];
+let local = store.get('ds.sites', []);          // added or edited on this device
+let home = store.get('ds.home', { lat: 52.282, lon: -1.584 }); // default: Warwick; tap Set home to change
+let forecasts = store.get('ds.fc', {});         // key -> {at, hours:[...]}
+let markers = {}, homeMarker, map, adding = false, editingId = null;
+
+const allSites = () => {
+  const byId = new Map(curated.map(s => [s.id, s]));
+  for (const s of local) byId.set(s.id, s.deleted ? null : s);
+  return [...byId.values()].filter(Boolean);
+};
+
+// ---------- sky maths ----------
+function darkWindow(lat, lon, now = new Date()) {
+  // Tonight = the night still in progress, otherwise the next one starting this evening.
+  const night = (start, lim) => {
+    let from = null, to = null;
+    for (let t = +start; t < +start + 864e5; t += 5 * 6e4) {
+      const alt = SunCalc.getPosition(new Date(t), lat, lon).altitude * RAD;
+      if (alt < lim && !from) from = new Date(t);
+      if (alt >= lim && from && !to) to = new Date(t);
+    }
+    return from ? { from, to: to || new Date(+start + 864e5), lim } : null;
+  };
+  const noon = new Date(now); noon.setHours(12, 0, 0, 0);
+  const starts = now < noon ? [new Date(+noon - 864e5), noon] : [noon];
+  for (const st of starts) {
+    const w = night(st, -18) || night(st, -12); // no astronomical darkness in midsummer: fall back to nautical
+    if (w && w.to > now) return w;
+  }
+  return null;
+}
+const moonAt = (d, lat, lon) => ({
+  up: SunCalc.getMoonPosition(d, lat, lon).altitude > 0,
+  illum: SunCalc.getMoonIllumination(d).fraction
+});
+const hhmm = d => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+
+// ---------- forecast ----------
+const fcKey = s => `${s.lat.toFixed(2)},${s.lon.toFixed(2)}`;
+async function getForecast(s) {
+  const k = fcKey(s), hit = forecasts[k];
+  if (hit && Date.now() - hit.at < 36e5) return hit;
+  try {
+    const om = `https://api.open-meteo.com/v1/forecast?latitude=${s.lat}&longitude=${s.lon}` +
+      `&hourly=cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,wind_speed_10m,temperature_2m,dew_point_2m,relative_humidity_2m,precipitation_probability,visibility` +
+      `&wind_speed_unit=mph&timeformat=unixtime&forecast_days=3`;
+    const [a, b] = await Promise.allSettled([
+      fetch(om).then(r => r.ok ? r.json() : Promise.reject(r.status)),
+      fetch(`https://www.7timer.info/bin/astro.php?lon=${s.lon}&lat=${s.lat}&ac=0&unit=metric&output=json&tzshift=0`)
+        .then(r => r.ok ? r.json() : Promise.reject(r.status))
+    ]);
+    if (a.status !== 'fulfilled') throw new Error('forecast unavailable');
+    const h = a.value.hourly;
+    // 7Timer gives 3-hourly seeing (1 best .. 8 worst) and transparency (1 best .. 8 worst).
+    let astro = [];
+    if (b.status === 'fulfilled' && b.value.init) {
+      const i = b.value.init; // YYYYMMDDHH, UTC
+      const t0 = Date.UTC(+i.slice(0,4), +i.slice(4,6) - 1, +i.slice(6,8), +i.slice(8,10));
+      astro = b.value.dataseries.map(p => ({ t: t0 + p.timepoint * 36e5, seeing: p.seeing, transp: p.transparency }));
+    }
+    const hours = h.time.map((t, j) => {
+      const ms = t * 1000, near = astro.reduce((best, p) => !best || Math.abs(p.t - ms) < Math.abs(best.t - ms) ? p : best, null);
+      const ok = near && Math.abs(near.t - ms) <= 2 * 36e5;
+      return { t: ms, cloud: h.cloud_cover[j], low: h.cloud_cover_low[j], mid: h.cloud_cover_mid[j], high: h.cloud_cover_high[j],
+        wind: h.wind_speed_10m[j], temp: h.temperature_2m[j], dew: h.dew_point_2m[j],
+        rh: h.relative_humidity_2m?.[j], rain: h.precipitation_probability?.[j], vis: h.visibility?.[j],
+        seeing: ok ? near.seeing : null, transp: ok ? near.transp : null };
+    });
+    forecasts[k] = { at: Date.now(), hours };
+    store.set('ds.fc', forecasts);
+    return forecasts[k];
+  } catch (e) {
+    return hit ? { ...hit, stale: true } : null; // offline: use the last forecast we have
+  }
+}
+
+function scoreNight(s, fc) {
+  const win = darkWindow(s.lat, s.lon);
+  if (!fc || !win) return { win, hours: [], score: null };
+  const hours = fc.hours.filter(h => h.t >= +win.from - 18e5 && h.t <= +win.to).map(h => {
+    const d = new Date(h.t), m = moonAt(d, s.lat, s.lon);
+    let v = 1 - h.cloud / 100;
+    if (m.up) v *= 1 - 0.7 * m.illum;
+    if (h.transp) v *= 1 - (h.transp - 1) / 7 * 0.5;
+    if (h.seeing) v *= 1 - (h.seeing - 1) / 7 * 0.2;
+    if (h.wind > 20) v *= 0.7; else if (h.wind > 12) v *= 0.9;
+    return { ...h, moon: m, score: Math.round(Math.min(1, Math.max(0, v)) * 100) };
+  });
+  // Site score = best two-hour stretch, the realistic length of a session.
+  let best = null, bestAt = null;
+  for (let i = 0; i < hours.length; i++) {
+    const pair = hours.slice(i, i + 2), avg = pair.reduce((a, h) => a + h.score, 0) / pair.length;
+    if (best === null || avg > best) { best = avg; bestAt = hours[i]; }
+  }
+  return { win, hours, score: best === null ? null : Math.round(best), bestAt };
+}
+const colour = v => v == null ? 'var(--line)' : v >= 65 ? 'var(--good)' : v >= 35 ? 'var(--ok)' : 'var(--bad)';
+
+// ---------- distance ----------
+function driveMins(s) {
+  if (s.driveMin && !store.get('ds.homeMoved', false)) return s.driveMin; // researched drive time from the default home
+  const R = 6371, dLat = (s.lat - home.lat) / RAD, dLon = (s.lon - home.lon) / RAD;
+  const a = Math.sin(dLat/2)**2 + Math.cos(home.lat/RAD) * Math.cos(s.lat/RAD) * Math.sin(dLon/2)**2;
+  const km = 2 * R * Math.asin(Math.sqrt(a));
+  return Math.round(km * 1.35 / 60 * 60); // straight line x1.35 for roads, about 60 km/h average
+}
+
+// ---------- rendering ----------
+function filtered() {
+  const st = $('fStatus').value, dr = +$('fDrive').value, night = $('fNight').checked;
+  return allSites().filter(s => (!st || s.status === st) && (!dr || driveMins(s) <= dr) &&
+    (!night || s.access !== 'closed'));
+}
+
+const scores = {};
+async function render() {
+  const sites = filtered();
+  for (const id in markers) if (!sites.find(s => s.id === id)) { markers[id].remove(); delete markers[id]; }
+  $('empty').hidden = allSites().length > 0;
+  const rows = sites.map(s => ({ s, sc: scores[s.id] }))
+    // Weather first (in bands of 10, as nearby sites share the forecast), then darker sky, then shorter drive.
+    .sort((a, b) => Math.round((b.sc?.score ?? -10) / 10) - Math.round((a.sc?.score ?? -10) / 10) || (b.s.sqm || 0) - (a.s.sqm || 0) || driveMins(a.s) - driveMins(b.s));
+  $('list').innerHTML = rows.map(({ s, sc }) => `<li><button type="button" data-id="${esc(s.id)}">
+      <span class="score" style="background:${colour(sc?.score)}">${sc?.score ?? '–'}</span>
+      <span class="sname">${esc(s.name)}</span>
+      <span class="smeta">${esc(STATUS[s.status] || 'Candidate')} · about ${driveMins(s)} min · ${s.bortle ? 'Bortle ' + esc(s.bortle) : 'Bortle ?'} · ${esc(ACCESS[s.access] || 'Access unknown')}</span>
+    </button></li>`).join('');
+  for (const { s, sc } of rows) {
+    const icon = L.divIcon({ className: '', html: `<div class="pin" style="background:${colour(sc?.score)}"></div>`, iconSize: [22, 22] });
+    if (markers[s.id]) markers[s.id].setLatLng([s.lat, s.lon]).setIcon(icon);
+    else markers[s.id] = L.marker([s.lat, s.lon], { icon, title: s.name }).addTo(map).on('click', () => openDetail(s.id));
+  }
+}
+
+async function refreshScores() {
+  await Promise.all(allSites().map(async s => { scores[s.id] = scoreNight(s, await getForecast(s)); scores[s.id].fc = forecasts[fcKey(s)]; }));
+  render();
+}
+
+function headerLine() {
+  const w = darkWindow(home.lat, home.lon), now = new Date(), m = SunCalc.getMoonIllumination(now);
+  const t = SunCalc.getMoonTimes(now, home.lat, home.lon);
+  const kind = w?.lim === -18 ? 'Astronomical darkness' : 'Nautical darkness (no full darkness this time of year)';
+  $('tonight').textContent = w
+    ? `${kind} ${hhmm(w.from)} to ${hhmm(w.to)} · Moon ${Math.round(m.fraction * 100)}% lit` +
+      (t.rise ? `, rises ${hhmm(t.rise)}` : '') + (t.set ? `, sets ${hhmm(t.set)}` : '')
+    : 'No darkness tonight at this latitude';
+}
+
+function openDetail(id) {
+  const s = allSites().find(x => x.id === id); if (!s) return;
+  const sc = scores[s.id] || {};
+  $('dName').textContent = s.name;
+  const hz = s.horizon || {};
+  const fcAge = sc.fc ? Math.round((Date.now() - sc.fc.at) / 6e4) : null;
+  const best = sc.bestAt ? `Best from about ${hhmm(new Date(sc.bestAt.t))}.` : '';
+  const verdict = sc.score == null ? 'No forecast yet.' : sc.score >= 65 ? `Worth going tonight. ${best}` : sc.score >= 35 ? `Patchy tonight. ${best}` : 'Poor tonight.';
+  const dewHour = sc.hours?.find(h => h.temp - h.dew < 2);
+  $('dBody').innerHTML = `
+    <p class="verdict"><b style="color:${colour(sc.score)}">${sc.score ?? '–'}</b> ${esc(verdict)}</p>
+    ${grid(sc.hours || [])}
+    <p class="note">${sc.win ? `Dark ${hhmm(sc.win.from)} to ${hhmm(sc.win.to)}.` : ''} ${dewHour ? `Dew likely from about ${new Date(dewHour.t).getHours()}:00, bring a heater band.` : ''} ${fcAge != null ? `Forecast ${fcAge} min old${sc.fc.stale ? ' (offline)' : ''}.` : ''}</p>
+    <dl>
+      <dt>Status</dt><dd>${esc(STATUS[s.status] || 'Candidate')}</dd>
+      ${s.owner ? `<dt>Owner</dt><dd>${esc(s.owner)}${s.type ? ' · ' + esc(s.type) : ''}</dd>` : ''}
+      <dt>Darkness</dt><dd>${s.bortle ? 'Bortle ' + esc(s.bortle) : 'Bortle not set'}${s.sqm ? ' · SQM ' + esc(s.sqm) : ''}</dd>
+      <dt>Night access</dt><dd>${esc(ACCESS[s.access] || 'Unknown')}${s.accessNote ? '. ' + esc(s.accessNote) : ''}</dd>
+      <dt>Clear horizon</dt><dd>${DIRS.filter(d => hz[d] === 'clear').join(', ') || 'Not recorded'}</dd>
+      ${s.parking ? `<dt>Parking</dt><dd>${esc(s.parking)}</dd>` : ''}
+      ${s.facilities ? `<dt>Facilities</dt><dd>${esc(s.facilities)}</dd>` : ''}
+      ${s.safety ? `<dt>Safety</dt><dd>${esc(s.safety)}</dd>` : ''}
+      ${s.notes ? `<dt>Notes</dt><dd>${esc(s.notes)}</dd>` : ''}
+      <dt>Drive</dt><dd>About ${driveMins(s)} min from home${s.driveMin && !store.get('ds.homeMoved', false) ? '' : ' (estimate)'}</dd>
+    </dl>
+    <div class="links">
+      <a href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Directions</a>
+      <a href="https://clearoutside.com/forecast/${s.lat.toFixed(2)}/${s.lon.toFixed(2)}" target="_blank" rel="noopener">Clear Outside</a>
+      <a href="https://www.lightpollutionmap.info/#zoom=12&lat=${s.lat}&lon=${s.lon}" target="_blank" rel="noopener">Light pollution map</a>
+      ${s.url && /^https:\/\//.test(s.url) ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">Site page</a>` : ''}
+      <button type="button" id="dEdit">Edit</button>
+    </div>`;
+  $('dEdit').addEventListener('click', () => { $('detail').close(); openEditor(s); });
+  $('detail').showModal();
+}
+
+// Clear Outside style grid: one column per hour through the dark window, one row per measure.
+function grid(hours) {
+  if (!hours.length) return '';
+  const cell = (v, bad, good, txt) => {
+    const c = v == null ? 'var(--line)' : (good < bad ? (v <= good ? 'var(--good)' : v >= bad ? 'var(--bad)' : 'var(--ok)')
+                                                     : (v >= good ? 'var(--good)' : v <= bad ? 'var(--bad)' : 'var(--ok)'));
+    return `<td style="--c:${c}">${txt ?? (v == null ? '' : Math.round(v))}</td>`;
+  };
+  const rows = [
+    ['Score', h => cell(h.score, 35, 65)],
+    ['Total cloud %', h => cell(h.cloud, 70, 30)],
+    ['Low cloud %', h => cell(h.low, 70, 30)],
+    ['Mid cloud %', h => cell(h.mid, 70, 30)],
+    ['High cloud %', h => cell(h.high, 70, 30)],
+    ['Transparency /8', h => cell(h.transp, 6, 3)],
+    ['Seeing /8', h => cell(h.seeing, 6, 3)],
+    ['Moon', h => cell(h.moon.up ? 100 : 0, 60, 10, h.moon.up ? Math.round(h.moon.illum * 100) + '%' : '·')],
+    ['Rain chance %', h => cell(h.rain, 50, 15)],
+    ['Wind mph', h => cell(h.wind, 20, 12)],
+    ['Temp °C', h => `<td>${Math.round(h.temp)}</td>`],
+    ['Dew gap °C', h => cell(h.temp - h.dew, 1, 3, Math.round(h.temp - h.dew))],
+    ['Humidity %', h => cell(h.rh, 95, 85)],
+  ];
+  return `<div class="scroll grid"><table><thead><tr><th></th>${hours.map(h => `<th>${String(new Date(h.t).getHours()).padStart(2, '0')}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map(([name, f]) => `<tr><th scope="row">${name}</th>${hours.map(f).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+
+// ---------- editing ----------
+$('eHorizon').innerHTML = DIRS.map(d => `<label><input type="checkbox" id="eH${d}"> ${d}</label>`).join('');
+function openEditor(s = {}, at) {
+  editingId = s.id || null;
+  $('eTitle').textContent = s.id ? 'Edit site' : 'Add site';
+  $('eName').value = s.name || ''; $('eOwner').value = s.owner || '';
+  $('eLat').value = at ? at.lat.toFixed(5) : s.lat ?? ''; $('eLon').value = at ? at.lng.toFixed(5) : s.lon ?? '';
+  $('eBortle').value = s.bortle || ''; $('eSqm').value = s.sqm || ''; $('eAccess').value = s.access || 'unknown';
+  for (const d of DIRS) $('eH' + d).checked = s.horizon?.[d] === 'clear';
+  $('eParking').value = s.parking || ''; $('eFacilities').value = s.facilities || ''; $('eSafety').value = s.safety || '';
+  $('eStatus').value = s.status || 'candidate'; $('eNotes').value = s.notes || '';
+  $('eDelete').hidden = !s.id;
+  $('editor').showModal();
+}
+$('editForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const lat = parseFloat($('eLat').value), lon = parseFloat($('eLon').value);
+  if (!isFinite(lat) || !isFinite(lon)) return;
+  const prev = allSites().find(x => x.id === editingId) || {};
+  const s = { ...prev, id: editingId || 'my-' + Date.now().toString(36), name: $('eName').value.trim(), owner: $('eOwner').value.trim(),
+    lat, lon, bortle: +$('eBortle').value || null, sqm: parseFloat($('eSqm').value) || null, access: $('eAccess').value,
+    horizon: Object.fromEntries(DIRS.map(d => [d, $('eH' + d).checked ? 'clear' : 'blocked'])),
+    parking: $('eParking').value.trim(), facilities: $('eFacilities').value.trim(), safety: $('eSafety').value.trim(),
+    status: $('eStatus').value, notes: $('eNotes').value.trim(), edited: new Date().toISOString() };
+  local = local.filter(x => x.id !== s.id).concat(s); store.set('ds.sites', local);
+  $('editor').close(); refreshScores();
+});
+$('eCancel').addEventListener('click', () => $('editor').close());
+$('eDelete').addEventListener('click', () => {
+  local = local.filter(x => x.id !== editingId).concat({ id: editingId, deleted: true }); store.set('ds.sites', local);
+  $('editor').close(); refreshScores();
+});
+
+// ---------- controls ----------
+function setMode(m) {
+  adding = m; $('mapHint').hidden = !m;
+  $('mapHint').textContent = m === 'home' ? 'Tap the map where home is.' : "Tap the map where the site's car park is.";
+}
+$('btnAdd').addEventListener('click', () => setMode(adding === 'site' ? false : 'site'));
+$('btnHome').addEventListener('click', () => setMode(adding === 'home' ? false : 'home'));
+$('btnRed').addEventListener('click', () => {
+  const on = document.body.classList.toggle('red');
+  $('btnRed').setAttribute('aria-pressed', on); store.set('ds.red', on);
+});
+['fStatus', 'fDrive', 'fNight'].forEach(id => $(id).addEventListener('change', () => { store.set('ds.f.' + id, id === 'fNight' ? $(id).checked : $(id).value); render(); }));
+$('list').addEventListener('click', e => { const b = e.target.closest('button[data-id]'); if (b) openDetail(b.dataset.id); });
+$('btnExport').addEventListener('click', async () => {
+  const txt = JSON.stringify({ version: 1, updated: new Date().toLocaleDateString('en-CA'), sites: allSites() }, null, 2);
+  try { await navigator.clipboard.writeText(txt); $('btnExport').textContent = 'Copied'; }
+  catch { $('btnExport').textContent = 'Copy failed'; }
+  setTimeout(() => $('btnExport').textContent = 'Copy my sites as JSON', 2000);
+});
+
+// ---------- start ----------
+function placeHome() {
+  const icon = L.divIcon({ className: '', html: '<div class="home-pin" title="Home"></div>', iconSize: [16, 16] });
+  if (homeMarker) homeMarker.setLatLng([home.lat, home.lon]); else homeMarker = L.marker([home.lat, home.lon], { icon, title: 'Home', interactive: false }).addTo(map);
+}
+async function start() {
+  if (store.get('ds.red', false)) { document.body.classList.add('red'); $('btnRed').setAttribute('aria-pressed', 'true'); }
+  for (const id of ['fStatus', 'fDrive']) { const v = store.get('ds.f.' + id, null); if (v !== null) $(id).value = v; }
+  $('fNight').checked = store.get('ds.f.fNight', true);
+  map = L.map('map', { zoomControl: true }).setView([home.lat, home.lon], 10);
+  // Esri basemaps work from a page opened straight from disk (OSM and CARTO refuse requests with no referrer).
+  const esri = (svc, extra = {}) => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${svc}/MapServer/tile/{z}/{y}/{x}`,
+    { maxZoom: 16, attribution: 'Tiles © Esri, HERE, Garmin, © OpenStreetMap contributors', ...extra });
+  const dark = L.layerGroup([esri('Canvas/World_Dark_Gray_Base'), esri('Canvas/World_Dark_Gray_Reference', { pane: 'overlayPane' })]).addTo(map);
+  L.control.layers({ Dark: dark, Streets: esri('World_Street_Map', { maxZoom: 18 }), Satellite: esri('World_Imagery', { maxZoom: 18 }) }).addTo(map);
+  map.on('click', e => {
+    if (adding === 'site') { setMode(false); openEditor({}, e.latlng); }
+    else if (adding === 'home') { setMode(false); home = { lat: e.latlng.lat, lon: e.latlng.lng }; store.set('ds.home', home); store.set('ds.homeMoved', true); placeHome(); headerLine(); render(); }
+  });
+  placeHome(); headerLine();
+  try { curated = window.EMBEDDED_SITES || (await (await fetch('sites.json', { cache: 'no-cache' })).json()).sites || []; } catch { curated = []; }
+  render();
+  refreshScores();
+  setInterval(() => { headerLine(); refreshScores(); }, 30 * 6e4);
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+start();
+}

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dark Sites</title>
+<meta name="theme-color" content="#0b1020">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Dark Sites</h1>
+  <p id="tonight">Tonight's darkness window loading</p>
+  <div class="tools">
+    <button id="btnAdd" type="button">Add site</button>
+    <button id="btnHome" type="button">Set home</button>
+    <button id="btnRed" type="button" aria-pressed="false">Red light</button>
+  </div>
+</header>
+
+<main>
+  <section id="mapWrap" aria-label="Map of sites">
+    <div id="map"></div>
+    <p id="mapHint" hidden>Tap the map where the site's car park is.</p>
+  </section>
+
+  <aside id="side">
+    <div class="filters">
+      <label>Show
+        <select id="fStatus">
+          <option value="">All sites</option>
+          <option value="verified">Verified by visit</option>
+          <option value="candidate">Candidates</option>
+          <option value="rejected">Rejected</option>
+        </select>
+      </label>
+      <label>Max drive
+        <select id="fDrive">
+          <option value="">Any</option>
+          <option value="30">30 min</option>
+          <option value="60" selected>60 min</option>
+          <option value="90">90 min</option>
+          <option value="120">2 hours</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="fNight" checked> Hide sites closed at night</label>
+    </div>
+    <ol id="list"></ol>
+    <p id="empty" hidden>No sites yet. The Warwickshire Wildlife Trust reserves that pass the check will appear here. You can also tap <b>Add site</b> to drop your own.</p>
+  </aside>
+</main>
+
+<dialog id="detail">
+  <form method="dialog" class="dhead"><h2 id="dName"></h2><button aria-label="Close">Close</button></form>
+  <div id="dBody"></div>
+</dialog>
+
+<dialog id="editor">
+  <form id="editForm">
+    <h2 id="eTitle">Add site</h2>
+    <label>Name <input id="eName" required></label>
+    <label>Owner <input id="eOwner" placeholder="e.g. Warwickshire Wildlife Trust"></label>
+    <div class="row">
+      <label>Latitude <input id="eLat" inputmode="decimal" required></label>
+      <label>Longitude <input id="eLon" inputmode="decimal" required></label>
+    </div>
+    <div class="row">
+      <label>Bortle (1 to 9) <input id="eBortle" type="number" min="1" max="9"></label>
+      <label>SQM <input id="eSqm" inputmode="decimal" placeholder="mag/arcsec²"></label>
+    </div>
+    <label>Night access
+      <select id="eAccess">
+        <option value="unknown">Unknown</option>
+        <option value="open">Open after dark</option>
+        <option value="permit">Permit or permission needed</option>
+        <option value="members">Members only</option>
+        <option value="closed">Closed after dusk</option>
+      </select>
+    </label>
+    <fieldset><legend>Horizon (tick the clear directions)</legend>
+      <div id="eHorizon" class="compass"></div>
+    </fieldset>
+    <label>Parking <input id="eParking" placeholder="Spaces, surface, gate times"></label>
+    <label>Facilities <input id="eFacilities" placeholder="Toilets, phone signal, flat ground"></label>
+    <label>Safety notes <input id="eSafety" placeholder="Lighting, water, livestock"></label>
+    <label>Status
+      <select id="eStatus">
+        <option value="candidate">Candidate</option>
+        <option value="verified">Verified by visit</option>
+        <option value="rejected">Rejected</option>
+      </select>
+    </label>
+    <label>Notes <textarea id="eNotes" rows="3"></textarea></label>
+    <div class="actions">
+      <button type="button" id="eDelete" class="danger" hidden>Delete</button>
+      <button type="button" id="eCancel">Cancel</button>
+      <button type="submit" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<footer>
+  <span>Forecast: <a href="https://open-meteo.com/">Open-Meteo</a> and <a href="https://www.7timer.info/">7Timer!</a> · Map tiles © Esri</span>
+  <button id="btnExport" type="button">Copy my sites as JSON</button>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/suncalc@1.9.0/suncalc.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
