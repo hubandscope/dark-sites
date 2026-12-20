@@ -1,4 +1,4 @@
-const BUILD = '2026-12-20 15:30'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-20 15:40'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -278,13 +278,13 @@ async function loadOsm() {
   if (osmAgain) loadOsm();
 }
 async function loadOsmTile([ty, tx]) {
-  const k = ty + ',' + tx;
-  const saved = await tileGet(k);
+  const k = ty + ',' + tx, dbKey = 'v2:' + k; // v2: tiles now include recreation grounds
+  const saved = await tileGet(dbKey);
   if (saved && Date.now() - saved.at < OSM_DAYS * 864e5) { for (const x of saved.sites) osm.set(x.id, x); osmDone.add(k); return true; }
   const got = [];
   const bb = `(${(ty * OSM_TILE).toFixed(2)},${(tx * OSM_TILE).toFixed(2)},${((ty + 1) * OSM_TILE).toFixed(2)},${((tx + 1) * OSM_TILE).toFixed(2)})`;
   const q = `[out:json][timeout:25];(nwr["leisure"~"^(park|common|nature_reserve)$"]["name"]${bb};nwr["designation"="country_park"]${bb};` +
-    `nwr["natural"~"^(heath|moor|fell)$"]["name"]${bb};node["tourism"="viewpoint"]["name"]${bb};` +
+    `nwr["natural"~"^(heath|moor|fell)$"]["name"]${bb};node["tourism"="viewpoint"]["name"]${bb};nwr["landuse"="recreation_ground"]["name"]${bb};` +
     `nwr["tourism"~"^(camp_site|caravan_site)$"]["name"]${bb};);out center tags 3000;`;
   try {
     let j = null;
@@ -309,7 +309,7 @@ async function loadOsmTile([ty, tx]) {
         status: 'candidate', source: camp ? 'Campsites' : 'OpenStreetMap', bortle: null, sqm: null, url: /^https?:\/\//i.test(url) ? url.replace(/^http:/i, 'https:') : '' });
     }
     for (const x of got) osm.set(x.id, x);
-    tilePut(k, { at: Date.now(), sites: got });
+    tilePut(dbKey, { at: Date.now(), sites: got });
     osmDone.add(k);
     return true;
   } catch { return false; }
