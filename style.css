@@ -133,3 +133,4 @@ body.red .score{text-shadow:none}
 #list .dlink{padding:0 4px;font-size:12px;font-weight:600;border-radius:8px}
 #list li.nomatch{grid-template-columns:none}
 #list .fav{display:flex;align-items:center;justify-content:center;text-align:center;line-height:1;min-height:0;width:100%}
+.pwx-t{font-size:12px;color:#333}

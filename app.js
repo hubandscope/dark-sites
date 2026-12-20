@@ -1,4 +1,4 @@
-const BUILD = '2026-12-20 17:25'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-20 17:35'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -413,8 +413,17 @@ async function render() {
     else markers[s.id] = L.marker([s.lat, s.lon], { icon, title: s.name }).addTo(map)
       .bindPopup(() => `<b>${esc(s.name)}</b><br>${scores[s.id]?.score ?? '–'} tonight · about ${fmtDrive(driveMins(s))}<br>
         <span class="key b${siteBortle(s) || 0}"><i></i></span> ${siteBortle(s) ? `Bortle ${siteBortle(s)}${siteSqm(s) ? ` (SQM ${(+siteSqm(s)).toFixed(1)})` : ''}` : 'Bortle unknown'}${s.type ? ' · ' + esc(s.type.replace(/ \(.*\)/, '')) : ''}<br>
-        <span class="pbtns">${favBtn(s, 'pbtn pfav')}<a class="pbtn" href="#site-${encodeURIComponent(s.id)}">Details ›</a><a class="pbtn" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Directions</a></span>`);
+        <span class="pwx">${popupWx(s)}</span>
+        <span class="pbtns">${favBtn(s, 'pbtn pfav')}<a class="pbtn" href="#site-${encodeURIComponent(s.id)}">Details ›</a><a class="pbtn" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Directions</a></span>`)
+      .on('popupopen', e => { if (!fcFresh(s)) fetchForecasts([s]).then(() => e.popup.isOpen() && e.popup.update()); });
   }
+}
+// Weather for a site's popup: tonight's dark hours at that spot.
+function popupWx(s) {
+  const w = darkWindow(s.lat, s.lon); if (!w) return '';
+  if (!getFc(s)) return 'Weather loading…<br>';
+  const t = wxSummary(s, w);
+  return t ? `<span class="pwx-t">Tonight: ${esc(t)}</span><br>` : '';
 }
 
 async function refreshScores() {
@@ -445,13 +454,17 @@ async function weatherLine(o, w) {
   const el = $('weather'); if (!w) { el.textContent = ''; return; }
   const spot = { lat: o.lat, lon: o.lon };
   if (!fcFresh(spot)) { el.textContent = 'Weather loading…'; await fetchForecasts([spot]); if (origin() !== o) return; }
+  const txt = wxSummary(spot, w);
+  el.textContent = txt ? `Tonight${centre ? ' here' : ''}: ${txt}` : '';
+}
+function wxSummary(spot, w) {
   const hs = (getFc(spot)?.hours || []).filter(h => h.t >= +w.from && h.t <= +w.to);
-  if (!hs.length) { el.textContent = ''; return; }
+  if (!hs.length) return '';
   const avg = k => Math.round(hs.reduce((a, h) => a + (h[k] ?? 0), 0) / hs.length);
   const min = k => Math.round(Math.min(...hs.map(h => h[k])));
   const maxOf = k => Math.round(Math.max(...hs.map(h => h[k] ?? 0)));
   const clearest = Math.min(...hs.map(h => h.cloud)), dewGap = Math.min(...hs.map(h => h.temp - h.dew));
-  el.textContent = `Tonight${centre ? ' here' : ''}: cloud ${avg('cloud')}% (low ${avg('low')}%, lowest ${Math.round(clearest)}%) · wind up to ${maxOf('wind')} mph · ` +
+  return `cloud ${avg('cloud')}% (low ${avg('low')}%, lowest ${Math.round(clearest)}%) · wind up to ${maxOf('wind')} mph · ` +
     `${min('temp')}°C, dew point ${min('dew')}°C${dewGap < 2 ? ' (dew likely)' : ''} · rain chance up to ${maxOf('rain')}%`;
 }
 
