@@ -93,3 +93,5 @@ footer{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-conte
 .grid td{min-width:30px;height:26px;text-align:center;border-radius:4px;color:#000;background:color-mix(in srgb,var(--c,var(--line)) 75%,transparent)}
 body.red .grid td{color:#000}
 .scroll{overflow-x:auto}
+
+.filters .wide{grid-column:1/-1}

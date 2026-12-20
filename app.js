@@ -20,6 +20,7 @@ let markers = {}, homeMarker, map, adding = false, editingId = null;
 
 const allSites = () => {
   const byId = new Map(curated.map(s => [s.id, s]));
+  for (const s of dsd) if (!curated.some(c => near(c, s))) byId.set(s.id, s);
   for (const s of local) byId.set(s.id, s.deleted ? null : s);
   return [...byId.values()].filter(Boolean);
 };
@@ -51,43 +52,84 @@ const moonAt = (d, lat, lon) => ({
 const hhmm = d => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
 // ---------- forecast ----------
+// Open-Meteo takes many locations in one request, so forecasts are fetched in batches,
+// only for the sites being shown (nearest first) plus any site page that is open.
 const fcKey = s => `${s.lat.toFixed(2)},${s.lon.toFixed(2)}`;
-async function getForecast(s) {
-  const k = fcKey(s), hit = forecasts[k];
-  if (hit && Date.now() - hit.at < 36e5) return hit;
-  try {
-    const om = `https://api.open-meteo.com/v1/forecast?latitude=${s.lat}&longitude=${s.lon}` +
-      `&hourly=cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,wind_speed_10m,temperature_2m,dew_point_2m,relative_humidity_2m,precipitation_probability,visibility` +
-      `&wind_speed_unit=mph&timeformat=unixtime&forecast_days=3`;
-    const [a, b] = await Promise.allSettled([
-      fetch(om).then(r => r.ok ? r.json() : Promise.reject(r.status)),
-      fetch(`https://www.7timer.info/bin/astro.php?lon=${s.lon}&lat=${s.lat}&ac=0&unit=metric&output=json&tzshift=0`)
-        .then(r => r.ok ? r.json() : Promise.reject(r.status))
-    ]);
-    if (a.status !== 'fulfilled') throw new Error('forecast unavailable');
-    const h = a.value.hourly;
-    // 7Timer gives 3-hourly seeing (1 best .. 8 worst) and transparency (1 best .. 8 worst).
-    let astro = [];
-    if (b.status === 'fulfilled' && b.value.init) {
-      const i = b.value.init; // YYYYMMDDHH, UTC
-      const t0 = Date.UTC(+i.slice(0,4), +i.slice(4,6) - 1, +i.slice(6,8), +i.slice(8,10));
-      astro = b.value.dataseries.map(p => ({ t: t0 + p.timepoint * 36e5, seeing: p.seeing, transp: p.transparency }));
-    }
-    const hours = h.time.map((t, j) => {
-      const ms = t * 1000, near = astro.reduce((best, p) => !best || Math.abs(p.t - ms) < Math.abs(best.t - ms) ? p : best, null);
-      const ok = near && Math.abs(near.t - ms) <= 2 * 36e5;
-      return { t: ms, cloud: h.cloud_cover[j], low: h.cloud_cover_low[j], mid: h.cloud_cover_mid[j], high: h.cloud_cover_high[j],
-        wind: h.wind_speed_10m[j], temp: h.temperature_2m[j], dew: h.dew_point_2m[j],
-        rh: h.relative_humidity_2m?.[j], rain: h.precipitation_probability?.[j], vis: h.visibility?.[j],
-        seeing: ok ? near.seeing : null, transp: ok ? near.transp : null };
-    });
-    forecasts[k] = { at: Date.now(), hours };
-    store.set('ds.fc', forecasts);
-    return forecasts[k];
-  } catch (e) {
-    return hit ? { ...hit, stale: true } : null; // offline: use the last forecast we have
+const fcFresh = s => { const h = forecasts[fcKey(s)]; return !!h && Date.now() - h.at < 36e5; };
+const getFc = s => { const h = forecasts[fcKey(s)]; return h ? (fcFresh(s) ? h : { ...h, stale: true }) : null; };
+const HOURLY = '&hourly=cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,wind_speed_10m,temperature_2m,dew_point_2m,relative_humidity_2m,precipitation_probability' +
+  '&wind_speed_unit=mph&timeformat=unixtime&forecast_days=2&past_hours=12';
+const toHours = h => h.time.map((t, j) => ({ t: t * 1000, cloud: h.cloud_cover[j], low: h.cloud_cover_low[j], mid: h.cloud_cover_mid[j],
+  high: h.cloud_cover_high[j], wind: h.wind_speed_10m[j], temp: h.temperature_2m[j], dew: h.dew_point_2m[j],
+  rh: h.relative_humidity_2m?.[j], rain: h.precipitation_probability?.[j], seeing: null, transp: null }));
+async function fetchForecasts(sites) {
+  const need = [...new Map(sites.filter(s => !fcFresh(s)).map(s => [fcKey(s), s])).values()];
+  for (let i = 0; i < need.length; i += 50) {
+    const batch = need.slice(i, i + 50);
+    try {
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${batch.map(s => s.lat.toFixed(3)).join(',')}` +
+        `&longitude=${batch.map(s => s.lon.toFixed(3)).join(',')}` + HOURLY;
+      let j = await fetch(url).then(r => r.ok ? r.json() : Promise.reject(r.status));
+      if (!Array.isArray(j)) j = [j];
+      j.forEach((d, n) => { if (d?.hourly) forecasts[fcKey(batch[n])] = { at: Date.now(), hours: toHours(d.hourly) }; });
+    } catch { /* offline: keep whatever we had */ }
   }
+  for (const k in forecasts) if (Date.now() - forecasts[k].at > 2 * 864e5) delete forecasts[k];
+  store.set('ds.fc', forecasts);
 }
+
+// ---------- UK-wide sites: the Dark Sky Discovery network ----------
+// Published Google Sheets behind darkskydiscovery.org.uk's site map, loaded live and cached for a week.
+const DSD = [
+  ['Dark Sky Discovery Site (Milky Way class)', '2PACX-1vRz6S2NsrwmRRtlqzRKQnZ1cHbJZPh2nPCP7V4p1bMYgLAcgyPksXm8fzzal-fx1_z-aSkhdNG5aXf5'],
+  ['Dark Sky Discovery Site (Milky Way class)', '2PACX-1vRLgR21XJhxrqFkJ-F1DoX2dATulcANmh_RcFlQD4eqpJ7pkP1fpGx1PCYVJy-ycoPfZNOIQXaIpUUS'],
+  ['Dark Sky Discovery Site (Orion class)', '2PACX-1vSjO4bE1nZA6SVHVSsMkroIr3BO1Y_eGHQIMGuP9w5EHhCV_jzGDkjy9P1Ds9TuJpp8ryfbBVifL3c6'],
+  ['Dark Sky Discovery Site (Orion class)', '2PACX-1vQyG9X5pdy5lHqjmZgApE0XndeDeCo1jeUYcg7QjBI-6CV31gKA0F8og6uOpkERSO6fkazCKrG8T04Y'],
+  ['International Dark Sky Place or Reserve', '2PACX-1vT5uheFaury_IaAFeBvfp_ycHvwQoRYwktqOd6Q8abnLb_HyKNqiGkrNollfyJ9B9LRXsVhAilNLRPj'],
+  ['Dark Sky Discovery associated site', '2PACX-1vSKDOxHdduixmqMuU4rJwnnC6B78sKYCZkMSkjQ9RFwGyYfPbif_v6LoAgmNvpK0d7a96-efjRT7JVs']
+];
+let dsd = store.get('ds.dsd', { at: 0, sites: [] }).sites;
+function parseCsv(t) {
+  const rows = []; let r = [], f = '', q = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true; else if (c === ',') { r.push(f); f = ''; }
+    else if (c === '\n') { r.push(f); rows.push(r); r = []; f = ''; } else if (c !== '\r') f += c;
+  }
+  if (f || r.length) { r.push(f); rows.push(r); }
+  const h = (rows.shift() || []).map(x => x.trim());
+  return rows.map(r => Object.fromEntries(h.map((k, i) => [k, (r[i] || '').trim()])));
+}
+const slug = t => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+function dsdSite(o, type) {
+  const lat = parseFloat(o.lat), lon = parseFloat(o.lon);
+  if (!o.location || !isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90) return null;
+  const acc = (o.access || '').toLowerCase();
+  const access = /dusk|closed|not open|no access/.test(acc) ? 'closed'
+    : /call|book|arrange|contact|permission|notify|groups/.test(acc) ? 'permit'
+    : /no restriction|^yes|open|free|public|anytime|any time/.test(acc) ? 'open' : 'unknown';
+  const m = (o.sqm || '').match(/(\d{2}(?:\.\d+)?)/), sqm = m && +m[1] >= 17 && +m[1] <= 22.5 ? +m[1] : null;
+  const w = (o.website || '').split(/\s/)[0];
+  const url = /^https?:\/\//i.test(w) ? w.replace(/^http:/i, 'https:') : /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(w) ? 'https://' + w : '';
+  return { id: `dsd-${slug(o.location)}-${lat.toFixed(3)}`, name: o.location, lat, lon, sqm, bortle: null,
+    owner: (o.organisation || '').replace(/\s*-?\s*https?:\/\/\S*/g, '').trim() || 'Dark Sky Discovery', type,
+    access, accessNote: o.access, parking: '', safety: o.safety,
+    notes: [o.description, o.directions && 'Getting there: ' + o.directions, o.wheelchair && 'Wheelchair access: ' + o.wheelchair].filter(Boolean).join(' '),
+    status: 'candidate', source: 'Dark Sky Discovery', url };
+}
+async function loadDsd(force) {
+  const cached = store.get('ds.dsd', { at: 0, sites: [] });
+  if (!force && cached.sites.length && Date.now() - cached.at < 7 * 864e5) return;
+  try {
+    const parts = await Promise.all(DSD.map(([type, id]) =>
+      fetch(`https://docs.google.com/spreadsheets/d/e/${id}/pub?output=csv`).then(r => r.ok ? r.text() : Promise.reject(r.status))
+        .then(t => parseCsv(t).map(o => dsdSite(o, type)).filter(Boolean))));
+    dsd = [...new Map(parts.flat().map(s => [s.id, s])).values()];
+    store.set('ds.dsd', { at: Date.now(), sites: dsd });
+  } catch { /* offline or sheet moved: keep the cached copy */ }
+}
+const near = (a, b) => Math.abs(a.lat - b.lat) < 0.004 && Math.abs(a.lon - b.lon) < 0.006;
 
 function scoreNight(s, fc) {
   const win = darkWindow(s.lat, s.lon);
@@ -117,13 +159,17 @@ function driveMins(s) {
   const R = 6371, dLat = (s.lat - home.lat) / RAD, dLon = (s.lon - home.lon) / RAD;
   const a = Math.sin(dLat/2)**2 + Math.cos(home.lat/RAD) * Math.cos(s.lat/RAD) * Math.sin(dLon/2)**2;
   const km = 2 * R * Math.asin(Math.sqrt(a));
-  return Math.round(km * 1.35 / 60 * 60); // straight line x1.35 for roads, about 60 km/h average
+  const road = km * 1.3; // straight line to road distance
+  return Math.round(road <= 40 ? road : 40 + (road - 40) / 95 * 60); // ~60 km/h locally, ~95 km/h on main roads beyond
 }
+
+const fmtDrive = m => m < 90 ? m + ' min' : (m / 60).toFixed(1).replace('.0', '') + ' h';
 
 // ---------- rendering ----------
 function filtered() {
-  const st = $('fStatus').value, dr = +$('fDrive').value, night = $('fNight').checked;
+  const st = $('fStatus').value, dr = +$('fDrive').value, night = $('fNight').checked, q = $('fSearch').value.trim().toLowerCase();
   return allSites().filter(s => (!st || s.status === st) && (!dr || driveMins(s) <= dr) &&
+    (!q || (s.name + ' ' + (s.owner || '') + ' ' + (s.type || '')).toLowerCase().includes(q)) &&
     (!night || s.access !== 'closed'));
 }
 
@@ -138,22 +184,27 @@ async function render() {
   $('list').innerHTML = rows.map(({ s, sc }) => `<li><button type="button" data-id="${esc(s.id)}">
       <span class="score" style="background:${colour(sc?.score)}">${sc?.score ?? '–'}</span>
       <span class="sname">${esc(s.name)}</span>
-      <span class="smeta">${esc(STATUS[s.status] || 'Candidate')} · about ${driveMins(s)} min · ${s.bortle ? 'Bortle ' + esc(s.bortle) : 'Bortle ?'} · ${esc(ACCESS[s.access] || 'Access unknown')}</span>
+      <span class="smeta">${esc(STATUS[s.status] || 'Candidate')} · about ${fmtDrive(driveMins(s))} · ${s.bortle ? 'Bortle ' + esc(s.bortle) : s.sqm ? 'SQM ' + esc(s.sqm) : esc((s.type || 'Darkness not rated').replace(/ \(.*\)/, ''))} · ${esc(ACCESS[s.access] || 'Access unknown')}</span>
     </button></li>`).join('');
   for (const { s, sc } of rows) {
     const icon = L.divIcon({ className: '', html: `<div class="pin" style="background:${colour(sc?.score)}"></div>`, iconSize: [22, 22] });
     if (markers[s.id]) markers[s.id].setLatLng([s.lat, s.lon]).setIcon(icon);
     else markers[s.id] = L.marker([s.lat, s.lon], { icon, title: s.name }).addTo(map)
-      .bindPopup(() => `<b>${esc(s.name)}</b><br>${scores[s.id]?.score ?? '–'} tonight · about ${driveMins(s)} min<br>
+      .bindPopup(() => `<b>${esc(s.name)}</b><br>${scores[s.id]?.score ?? '–'} tonight · about ${fmtDrive(driveMins(s))}<br>
         <a href="#site-${encodeURIComponent(s.id)}">Details</a> · <a href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Directions</a>`);
   }
 }
 
 async function refreshScores() {
-  await Promise.all(allSites().map(async s => { scores[s.id] = scoreNight(s, await getForecast(s)); scores[s.id].fc = forecasts[fcKey(s)]; }));
+  const want = filtered().sort((a, b) => driveMins(a) - driveMins(b)).slice(0, 150);
+  const open = detailSite(); if (open) want.push(open);
+  await fetchForecasts(want);
+  for (const s of allSites()) { const fc = getFc(s); if (fc) { scores[s.id] = scoreNight(s, fc); scores[s.id].fc = fc; } }
   render();
   if (!$('detail').hidden) route();
 }
+let refreshTimer;
+const refreshSoon = () => { clearTimeout(refreshTimer); refreshTimer = setTimeout(refreshScores, 400); };
 
 function headerLine() {
   const w = darkWindow(home.lat, home.lon), now = new Date(), m = SunCalc.getMoonIllumination(now);
@@ -167,9 +218,13 @@ function headerLine() {
 
 function openDetail(id) { location.hash = 'site-' + id; }
 function closeDetail() { if (location.hash) history.pushState('', '', location.pathname + location.search); route(); }
-function route() {
+function detailSite() {
   const id = location.hash.startsWith('#site-') ? decodeURIComponent(location.hash.slice(6)) : null;
-  const s = id && allSites().find(x => x.id === id);
+  return id ? allSites().find(x => x.id === id) : null;
+}
+function route() {
+  const s = detailSite();
+  if (s && !fcFresh(s)) fetchForecasts([s]).then(() => { const fc = getFc(s); if (fc) { scores[s.id] = scoreNight(s, fc); scores[s.id].fc = fc; if (detailSite() === s) showDetail(s); } });
   document.body.classList.toggle('detail-open', !!s);
   $('detail').hidden = !s;
   if (s) { showDetail(s); scrollTo(0, 0); } else map?.invalidateSize();
@@ -192,7 +247,7 @@ function showDetail(s) {
     <p class="note">${sc.win ? `Dark ${hhmm(sc.win.from)} to ${hhmm(sc.win.to)}.` : ''} ${dewHour ? `Dew likely from about ${new Date(dewHour.t).getHours()}:00, bring a heater band.` : ''} ${fcAge != null ? `Forecast ${fcAge} min old${sc.fc.stale ? ' (offline)' : ''}.` : ''}</p>
     <dl>
       <dt>Status</dt><dd>${esc(STATUS[s.status] || 'Candidate')}</dd>
-      ${s.owner ? `<dt>Owner</dt><dd>${esc(s.owner)}${s.type ? ' · ' + esc(s.type) : ''}</dd>` : ''}
+      ${s.owner ? `<dt>Owner</dt><dd>${esc(s.owner)}</dd>` : ''}${s.type ? `<dt>Type</dt><dd>${esc(s.type)}</dd>` : ''}
       <dt>Darkness</dt><dd>${s.bortle ? 'Bortle ' + esc(s.bortle) : 'Bortle not set'}${s.sqm ? ' · SQM ' + esc(s.sqm) : ''}</dd>
       <dt>Night access</dt><dd>${esc(ACCESS[s.access] || 'Unknown')}${s.accessNote ? '. ' + esc(s.accessNote) : ''}</dd>
       <dt>Clear horizon</dt><dd>${DIRS.filter(d => hz[d] === 'clear').join(', ') || 'Not recorded'}</dd>
@@ -201,7 +256,7 @@ function showDetail(s) {
       ${s.safety ? `<dt>Safety</dt><dd>${esc(s.safety)}</dd>` : ''}
       ${s.notes ? `<dt>Notes</dt><dd>${esc(s.notes)}</dd>` : ''}
       <dt>Location</dt><dd>${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}${s.postcode ? ' · ' + esc(s.postcode) : ''}</dd>
-      <dt>Drive</dt><dd>About ${driveMins(s)} min from home${s.driveMin && !store.get('ds.homeMoved', false) ? '' : ' (estimate)'}</dd>
+      <dt>Drive</dt><dd>About ${fmtDrive(driveMins(s))} from home${s.driveMin && !store.get('ds.homeMoved', false) ? '' : ' (estimate)'}</dd>
     </dl>
     <div class="links">
       <a href="https://clearoutside.com/forecast/${s.lat.toFixed(2)}/${s.lon.toFixed(2)}" target="_blank" rel="noopener">Clear Outside</a>
@@ -230,8 +285,6 @@ function grid(hours) {
     ['Low cloud %', h => cell(h.low, 70, 30)],
     ['Mid cloud %', h => cell(h.mid, 70, 30)],
     ['High cloud %', h => cell(h.high, 70, 30)],
-    ['Transparency /8', h => cell(h.transp, 6, 3)],
-    ['Seeing /8', h => cell(h.seeing, 6, 3)],
     ['Moon', h => cell(h.moon.up ? 100 : 0, 60, 10, h.moon.up ? Math.round(h.moon.illum * 100) + '%' : '·')],
     ['Rain chance %', h => cell(h.rain, 50, 15)],
     ['Wind mph', h => cell(h.wind, 20, 12)],
@@ -289,10 +342,11 @@ $('btnRed').addEventListener('click', () => {
   const on = document.body.classList.toggle('red');
   $('btnRed').setAttribute('aria-pressed', on); store.set('ds.red', on);
 });
-['fStatus', 'fDrive', 'fNight'].forEach(id => $(id).addEventListener('change', () => { store.set('ds.f.' + id, id === 'fNight' ? $(id).checked : $(id).value); render(); }));
+['fStatus', 'fDrive', 'fNight'].forEach(id => $(id).addEventListener('change', () => { store.set('ds.f.' + id, id === 'fNight' ? $(id).checked : $(id).value); render(); refreshSoon(); }));
+$('fSearch').addEventListener('input', () => { render(); refreshSoon(); });
 $('list').addEventListener('click', e => { const b = e.target.closest('button[data-id]'); if (b) openDetail(b.dataset.id); });
 $('btnExport').addEventListener('click', async () => {
-  const txt = JSON.stringify({ version: 1, updated: new Date().toLocaleDateString('en-CA'), sites: allSites() }, null, 2);
+  const txt = JSON.stringify({ version: 1, updated: new Date().toLocaleDateString('en-CA'), sites: allSites().filter(x => x.source !== 'Dark Sky Discovery') }, null, 2);
   try { await navigator.clipboard.writeText(txt); $('btnExport').textContent = 'Copied'; }
   catch { $('btnExport').textContent = 'Copy failed'; }
   setTimeout(() => $('btnExport').textContent = 'Copy my sites as JSON', 2000);
@@ -322,6 +376,7 @@ async function start() {
   render();
   route();
   refreshScores();
+  loadDsd().then(() => { render(); route(); refreshScores(); });
   setInterval(() => { headerLine(); refreshScores(); }, 30 * 6e4);
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
