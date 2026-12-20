@@ -1,3 +1,4 @@
+const BUILD = '2026-12-20 15:30'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -668,7 +669,13 @@ async function start() {
   loadNnr().then(() => { render(); route(); refreshScores(); });
   loadOsm();
   setInterval(() => { headerLine(); refreshScores(); }, 30 * 6e4);
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    // When a new version installs, reload once so the page runs it without a manual refresh.
+    const had = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !window.__reloading) { window.__reloading = true; location.reload(); } });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
+  }
+  $('build').textContent = 'Version ' + BUILD + (location.protocol === 'file:' ? ' (PC copy)' : '');
 }
 start();
 }

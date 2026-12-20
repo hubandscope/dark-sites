@@ -1,5 +1,5 @@
 // Offline cache: app shell and libraries cache-first, sites.json network-first.
-const CACHE = 'dark-sites-v7';
+const CACHE = 'dark-sites-v8';
 const SHELL = ['./', './index.html', './style.css', './app.js', './skygrid.js', './sites.json', './manifest.webmanifest', './icon.svg',
   'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css',
   'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js',
@@ -19,6 +19,6 @@ self.addEventListener('fetch', e => {
   // Map tiles and libraries: cache first. The app's own files: network first, so updates show at once.
   const own = u.origin === location.origin;
   const save = r => { if (r.ok || r.type === 'opaque') { const c = r.clone(); caches.open(tile ? CACHE + '-tiles' : CACHE).then(x => x.put(e.request, c)); } return r; };
-  if (own) { e.respondWith(fetch(e.request).then(save).catch(() => caches.match(e.request))); return; }
+  if (own) { e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(save).catch(() => caches.match(e.request))); return; }
   e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request).then(save)));
 });
