@@ -378,6 +378,7 @@ async function render() {
     if (markers[s.id]) markers[s.id].setLatLng([s.lat, s.lon]).setIcon(icon);
     else markers[s.id] = L.marker([s.lat, s.lon], { icon, title: s.name }).addTo(map)
       .bindPopup(() => `<b>${esc(s.name)}</b><br>${scores[s.id]?.score ?? '–'} tonight · about ${fmtDrive(driveMins(s))}<br>
+        <span class="key b${siteBortle(s) || 0}"><i></i></span> ${siteBortle(s) ? `Bortle ${siteBortle(s)}${siteSqm(s) ? ` (SQM ${(+siteSqm(s)).toFixed(1)})` : ''}` : 'Bortle unknown'}${s.type ? ' · ' + esc(s.type.replace(/ \(.*\)/, '')) : ''}<br>
         <a href="#site-${encodeURIComponent(s.id)}">Details</a> · <a href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Directions</a>`);
   }
 }

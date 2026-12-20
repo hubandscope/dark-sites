@@ -84,8 +84,8 @@ footer{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-conte
 body.red .b1{--bc:#1a0000}body.red .b2{--bc:#2e0000}body.red .b3{--bc:#440000}body.red .b4{--bc:#5c0000}body.red .b5{--bc:#750000}body.red .b6{--bc:#8e0000}body.red .b7{--bc:#a80000}body.red .b8{--bc:#c20000}body.red .b9{--bc:#dd0000}
 .legend{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;font-size:12px;color:var(--mute);margin:6px 0}
 .legend .sw{display:inline-block;width:14px;height:14px;border-radius:50%;vertical-align:-3px;margin-right:4px;border:1px solid #000}
-.legend .key{display:inline-flex;align-items:center;gap:3px}
-.legend .key i{display:inline-block;width:12px;height:12px;border-radius:2px;background:var(--bc);border:1px solid #000}
+.key{display:inline-flex;align-items:center;gap:3px}
+.key i{display:inline-block;width:12px;height:12px;border-radius:2px;background:var(--bc);border:1px solid #000}
 .home-pin{width:16px;height:16px;border-radius:3px;background:var(--ink);border:2px solid #000}
 .leaflet-container{background:#070b16;font:inherit}
 
