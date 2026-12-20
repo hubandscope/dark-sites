@@ -167,8 +167,9 @@ const fmtDrive = m => m < 90 ? m + ' min' : (m / 60).toFixed(1).replace('.0', ''
 
 // ---------- rendering ----------
 function filtered() {
-  const st = $('fStatus').value, dr = +$('fDrive').value, night = $('fNight').checked, q = $('fSearch').value.trim().toLowerCase();
-  return allSites().filter(s => (!st || s.status === st) && (!dr || driveMins(s) <= dr) &&
+  const view = $('fDrive').value === 'map' && map ? map.getBounds().pad(0.02) : null;
+  const st = $('fStatus').value, dr = view ? 0 : +$('fDrive').value, night = $('fNight').checked, q = $('fSearch').value.trim().toLowerCase();
+  return allSites().filter(s => (!view || view.contains([s.lat, s.lon])) && (!st || s.status === st) && (!dr || driveMins(s) <= dr) &&
     (!q || (s.name + ' ' + (s.owner || '') + ' ' + (s.type || '')).toLowerCase().includes(q)) &&
     (!night || s.access !== 'closed'));
 }
@@ -196,7 +197,9 @@ async function render() {
 }
 
 async function refreshScores() {
-  const want = filtered().sort((a, b) => driveMins(a) - driveMins(b)).slice(0, 150);
+  const c = $('fDrive').value === 'map' && map ? map.getCenter() : null;
+  const dist = s => c ? (s.lat - c.lat) ** 2 + ((s.lon - c.lng) * 0.6) ** 2 : driveMins(s);
+  const want = filtered().sort((a, b) => dist(a) - dist(b)).slice(0, 150);
   const open = detailSite(); if (open) want.push(open);
   await fetchForecasts(want);
   for (const s of allSites()) { const fc = getFc(s); if (fc) { scores[s.id] = scoreNight(s, fc); scores[s.id].fc = fc; } }
@@ -360,6 +363,7 @@ function placeHome() {
 async function start() {
   if (store.get('ds.red', false)) { document.body.classList.add('red'); $('btnRed').setAttribute('aria-pressed', 'true'); }
   for (const id of ['fStatus', 'fDrive']) { const v = store.get('ds.f.' + id, null); if (v !== null) $(id).value = v; }
+  if (!store.get('ds.viewMode', false)) { $('fDrive').value = 'map'; store.set('ds.f.fDrive', 'map'); store.set('ds.viewMode', true); } // follow the map by default
   $('fNight').checked = store.get('ds.f.fNight', true);
   map = L.map('map', { zoomControl: true }).setView([home.lat, home.lon], 10);
   // Esri basemaps work from a page opened straight from disk (OSM and CARTO refuse requests with no referrer).
@@ -367,6 +371,7 @@ async function start() {
     { maxZoom: 16, attribution: 'Tiles © Esri, HERE, Garmin, © OpenStreetMap contributors', ...extra });
   const dark = L.layerGroup([esri('Canvas/World_Dark_Gray_Base'), esri('Canvas/World_Dark_Gray_Reference', { pane: 'overlayPane' })]).addTo(map);
   L.control.layers({ Dark: dark, Streets: esri('World_Street_Map', { maxZoom: 18 }), Satellite: esri('World_Imagery', { maxZoom: 18 }) }).addTo(map);
+  map.on('moveend', () => { if ($('fDrive').value === 'map') { render(); refreshSoon(); } });
   map.on('click', e => {
     if (adding === 'site') { setMode(false); openEditor({}, e.latlng); }
     else if (adding === 'home') { setMode(false); home = { lat: e.latlng.lat, lon: e.latlng.lng }; store.set('ds.home', home); store.set('ds.homeMoved', true); placeHome(); headerLine(); render(); }
