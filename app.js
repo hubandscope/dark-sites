@@ -1,4 +1,4 @@
-const BUILD = '2026-12-20 17:10'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-20 17:15'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -405,7 +405,7 @@ async function render() {
       <span class="score b${siteBortle(s) || 0}" style="--sc:${colour(sc?.score)}" title="Left: tonight ${sc?.score ?? 'no forecast'}. Right: sky Bortle ${siteBortle(s) || 'unknown'}">${sc?.score ?? '–'}</span>
       <span class="sname">${isFav(s.id) ? '<span class="star" aria-label="Favourite">★</span> ' : ''}${esc(s.name)}</span>
       <span class="smeta">${esc(STATUS[s.status] || 'Candidate')} · about ${fmtDrive(driveMins(s))} · ${siteBortle(s) ? 'Bortle ' + esc(siteBortle(s)) : 'Bortle ?'} · ${esc((s.type || 'My site').replace(/ \(.*\)/, ''))} · ${esc(ACCESS[s.access] || 'Access unknown')}</span>
-    </button>${favBtn(s)}<a class="dlink" href="#site-${encodeURIComponent(s.id)}" aria-label="Details for ${esc(s.name)}">Details ›</a></li>`).join('') ||
+    </button>${favBtn(s)}<a class="dlink" href="#site-${encodeURIComponent(s.id)}" aria-label="Details for ${esc(s.name)}">Details</a></li>`).join('') ||
     (allSites().length ? `<li class="nomatch">${$('fType').value === 'fav' ? 'No favourites yet. Tap ☆ next to a site to add it.' : 'No sites match these filters. Try another Type, a longer drive, or Darkness set to Bortle 6 or Any.'}</li>` : '');
   for (const { s, sc } of rows) {
     const icon = L.divIcon({ className: '', html: `<div class="pin b${siteBortle(s) || 0}" style="--sc:${colour(sc?.score)}"></div>`, iconSize: [22, 22] });
