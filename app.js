@@ -271,6 +271,7 @@ async function loadOsm() {
   const worker = async () => { while (next < todo.length) { const t = todo[next++]; if (await loadOsmTile(t)) { done++; note(); paint(); } else failed = true; } };
   await Promise.all([worker(), worker(), worker()]);
   render(); refreshSoon();
+  if (/^#site-osm-/.test(location.hash) && $('detail').hidden) route();
   $('osmNote').textContent = failed ? 'Some parks and campsites could not load just now. Change a filter or move the map to try again.' : '';
   osmBusy = false;
   if (osmAgain) loadOsm();
@@ -372,14 +373,14 @@ async function render() {
       <span class="score b${siteBortle(s) || 0}" style="--sc:${colour(sc?.score)}" title="Left: tonight ${sc?.score ?? 'no forecast'}. Right: sky Bortle ${siteBortle(s) || 'unknown'}">${sc?.score ?? '–'}</span>
       <span class="sname">${esc(s.name)}</span>
       <span class="smeta">${esc(STATUS[s.status] || 'Candidate')} · about ${fmtDrive(driveMins(s))} · ${siteBortle(s) ? 'Bortle ' + esc(siteBortle(s)) : 'Bortle ?'} · ${esc((s.type || 'My site').replace(/ \(.*\)/, ''))} · ${esc(ACCESS[s.access] || 'Access unknown')}</span>
-    </button></li>`).join('');
+    </button><a class="dlink" href="#site-${encodeURIComponent(s.id)}" aria-label="Details for ${esc(s.name)}">Details ›</a></li>`).join('');
   for (const { s, sc } of rows) {
     const icon = L.divIcon({ className: '', html: `<div class="pin b${siteBortle(s) || 0}" style="--sc:${colour(sc?.score)}"></div>`, iconSize: [22, 22] });
     if (markers[s.id]) markers[s.id].setLatLng([s.lat, s.lon]).setIcon(icon);
     else markers[s.id] = L.marker([s.lat, s.lon], { icon, title: s.name }).addTo(map)
       .bindPopup(() => `<b>${esc(s.name)}</b><br>${scores[s.id]?.score ?? '–'} tonight · about ${fmtDrive(driveMins(s))}<br>
         <span class="key b${siteBortle(s) || 0}"><i></i></span> ${siteBortle(s) ? `Bortle ${siteBortle(s)}${siteSqm(s) ? ` (SQM ${(+siteSqm(s)).toFixed(1)})` : ''}` : 'Bortle unknown'}${s.type ? ' · ' + esc(s.type.replace(/ \(.*\)/, '')) : ''}<br>
-        <a href="#site-${encodeURIComponent(s.id)}">Details</a> · <a href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Directions</a>`);
+        <span class="pbtns"><a class="pbtn" href="#site-${encodeURIComponent(s.id)}">Details ›</a><a class="pbtn" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Directions</a></span>`);
   }
 }
 

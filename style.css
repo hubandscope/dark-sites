@@ -39,6 +39,7 @@ main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,380px);min
 .check{display:flex;align-items:center;gap:8px;grid-column:1/-1}
 .check input{width:22px;min-height:22px}
 #list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+#list li{display:grid;grid-template-columns:1fr auto;gap:6px}
 #list li button{width:100%;text-align:left;padding:10px 12px;display:grid;grid-template-columns:52px 1fr;gap:4px 12px;align-items:center;min-height:64px}
 .score{grid-row:span 2;width:52px;height:52px;border-radius:50%;display:grid;place-items:center;font:700 18px "Space Grotesk",sans-serif;color:#000;text-shadow:0 0 3px #fff,0 0 2px #fff}
 .sname{font-weight:600}
@@ -104,3 +105,9 @@ body.red .grid td{color:#000}
 
 .filters .wide{grid-column:1/-1}
 body.red .score{text-shadow:none}
+
+.dlink{display:grid;place-items:center;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--accent);font-weight:600;font-size:14px;text-decoration:none;white-space:nowrap}
+.dlink:hover,.dlink:focus-visible{border-color:var(--accent)}
+.pbtns{display:flex;gap:6px;margin-top:6px}
+.leaflet-popup-content a.pbtn{flex:1;text-align:center;padding:6px 10px;border-radius:8px;background:#1a56c4;color:#fff;font-weight:600;text-decoration:none}
+.leaflet-popup-content a.pbtn+a.pbtn{background:#e8ecf8;color:#1a56c4}
