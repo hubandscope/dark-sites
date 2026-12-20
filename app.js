@@ -541,6 +541,12 @@ $('btnRed').addEventListener('click', () => {
 });
 ['fStatus', 'fDrive', 'fNight', 'fType', 'fBortle'].forEach(id => $(id).addEventListener('change', () => { store.set('ds.f.' + id, id === 'fNight' ? $(id).checked : $(id).value); render(); refreshSoon(); if (id === 'fDrive' || id === 'fType') loadOsm(); }));
 $('fSearch').addEventListener('input', () => { render(); refreshSoon(); });
+// When the map is moved or tapped, the list switches to "In map view" so it shows that area (pick a drive time to go back).
+function followMap() {
+  if ($('fDrive').value === 'map') return;
+  $('fDrive').value = 'map'; store.set('ds.f.fDrive', 'map');
+  render(); refreshSoon();
+}
 // Tapping a site in the list zooms the map to it and opens its popup (the popup links to the details page).
 $('list').addEventListener('click', e => { const b = e.target.closest('button[data-id]'); if (b) zoomTo(b.dataset.id); });
 function zoomTo(id) {
@@ -580,7 +586,9 @@ async function start() {
   map.on('click', e => {
     if (adding === 'site') { setMode(false); openEditor({}, e.latlng); }
     else if (adding === 'home') { setMode(false); home = { lat: e.latlng.lat, lon: e.latlng.lng }; store.set('ds.home', home); store.set('ds.homeMoved', true); placeHome(); headerLine(); render(); loadOsm(); }
+    else { followMap(); map.setView(e.latlng, Math.max(map.getZoom(), 10)); } // tap a place: zoom in there and list what's around it
   });
+  map.on('dragstart', followMap); // moving the map by hand switches the list to what's on the map
   placeHome(); headerLine();
   try { curated = window.EMBEDDED_SITES || (await (await fetch('sites.json', { cache: 'no-cache' })).json()).sites || []; } catch { curated = []; }
   await loadSky();
