@@ -21,6 +21,7 @@ let markers = {}, homeMarker, map, adding = false, editingId = null;
 const allSites = () => {
   const byId = new Map(curated.map(s => [s.id, s]));
   for (const s of dsd) if (!curated.some(c => near(c, s))) byId.set(s.id, s);
+  for (const s of nnr) if (!curated.some(c => near(c, s)) && !dsd.some(c => near(c, s))) byId.set(s.id, s);
   for (const s of local) byId.set(s.id, s.deleted ? null : s);
   return [...byId.values()].filter(Boolean);
 };
@@ -129,6 +130,50 @@ async function loadDsd(force) {
     store.set('ds.dsd', { at: Date.now(), sites: dsd });
   } catch { /* offline or sheet moved: keep the cached copy */ }
 }
+// ---------- UK National Nature Reserves (official open data, loaded live, cached a week) ----------
+const NNR = [
+  { country: 'England', owner: 'Natural England', url: 'https://services.arcgis.com/JJzESW51TqeY9uat/arcgis/rest/services/National_Nature_Reserves_England/FeatureServer/0',
+    key: a => a.NAME, name: a => (a.LABEL || a.NAME).replace(/\s*\(NNR\)\s*$/i, ''), link: a => a.HYPERLINK },
+  { country: 'Scotland', owner: 'NatureScot', url: 'https://services1.arcgis.com/LM9GyVFsughzHdbO/arcgis/rest/services/National_Nature_Reserves/FeatureServer/0',
+    key: a => a.PA_CODE, name: a => a.NAME, link: a => a.LINK, size: a => a.FEATURE_HA },
+  { country: 'Wales', owner: 'Natural Resources Wales', url: 'https://gisportal.cyfoethnaturiolcymru.gov.uk/portal/sharing/servers/f0aa6fdfe2eb44488866743df6826328/rest/services/Designations/Protected_sites_Open_Data/FeatureServer/7',
+    key: a => a.NNR_Code, name: a => a.NNR_Name.split('/')[0], link: () => '', note: a => a.Notes }
+];
+const titleCase = t => t.toLowerCase().replace(/(^|[\s(-])([a-z])/g, (m, p, c) => p + c.toUpperCase()).replace(/\b(And|Of|The|On|In|At)\b/g, w => w.toLowerCase()).replace(/^./, c => c.toUpperCase());
+let nnr = store.get('ds.nnr', { at: 0, sites: [] }).sites;
+async function loadNnr(force) {
+  const cached = store.get('ds.nnr', { at: 0, sites: [] });
+  if (!force && cached.sites.length && Date.now() - cached.at < 7 * 864e5) return;
+  try {
+    const parts = await Promise.all(NNR.map(async src => {
+      const feats = [];
+      for (let off = 0; off < 5000; off += 1000) {
+        const j = await fetch(`${src.url}/query?where=1%3D1&outFields=*&returnGeometry=false&returnCentroid=true&outSR=4326&f=json&resultRecordCount=1000&resultOffset=${off}`).then(r => r.json());
+        if (j.error) throw j.error;
+        feats.push(...(j.features || []));
+        if (!j.exceededTransferLimit && (j.features || []).length < 1000) break;
+      }
+      const best = new Map(); // a reserve can be several polygons: keep the largest part
+      for (const f of feats) {
+        if (!f.centroid) continue;
+        const k = src.key(f.attributes), size = src.size ? src.size(f.attributes) : f.attributes.Shape__Area || 0;
+        if (!best.has(k) || size > best.get(k).size) best.set(k, { f, size });
+      }
+      return [...best.values()].map(({ f }) => {
+        const a = f.attributes, raw = src.name(a) || '', name = raw === raw.toUpperCase() ? titleCase(raw) : raw;
+        const link = (src.link(a) || '').trim();
+        return { id: `nnr-${slug(src.country + '-' + name)}`, name: name + ' NNR', lat: +f.centroid.y.toFixed(5), lon: +f.centroid.x.toFixed(5),
+          owner: src.owner, type: 'National Nature Reserve', country: src.country, access: 'unknown',
+          accessNote: 'Many reserves are open access, but some car parks close at dusk. Check the reserve page before going at night.',
+          notes: [src.note && src.note(a), 'Pin is the middle of the reserve, not the car park.'].filter(Boolean).join('. '),
+          status: 'candidate', source: 'National Nature Reserves', bortle: null, sqm: null,
+          url: /^https?:\/\//i.test(link) ? link.replace(/^http:/i, 'https:') : '' };
+      });
+    }));
+    nnr = parts.flat();
+    store.set('ds.nnr', { at: Date.now(), sites: nnr });
+  } catch { /* offline: keep cached copy */ }
+}
 const near = (a, b) => Math.abs(a.lat - b.lat) < 0.004 && Math.abs(a.lon - b.lon) < 0.006;
 
 function scoreNight(s, fc) {
@@ -168,8 +213,9 @@ const fmtDrive = m => m < 90 ? m + ' min' : (m / 60).toFixed(1).replace('.0', ''
 // ---------- rendering ----------
 function filtered() {
   const view = $('fDrive').value === 'map' && map ? map.getBounds().pad(0.02) : null;
+  const ty = $('fType').value;
   const st = $('fStatus').value, dr = view ? 0 : +$('fDrive').value, night = $('fNight').checked, q = $('fSearch').value.trim().toLowerCase();
-  return allSites().filter(s => (!view || view.contains([s.lat, s.lon])) && (!st || s.status === st) && (!dr || driveMins(s) <= dr) &&
+  return allSites().filter(s => (!view || view.contains([s.lat, s.lon])) && (!ty || (ty === 'local' ? !s.source : s.source === ty)) && (!st || s.status === st) && (!dr || driveMins(s) <= dr) &&
     (!q || (s.name + ' ' + (s.owner || '') + ' ' + (s.type || '')).toLowerCase().includes(q)) &&
     (!night || s.access !== 'closed'));
 }
@@ -345,11 +391,11 @@ $('btnRed').addEventListener('click', () => {
   const on = document.body.classList.toggle('red');
   $('btnRed').setAttribute('aria-pressed', on); store.set('ds.red', on);
 });
-['fStatus', 'fDrive', 'fNight'].forEach(id => $(id).addEventListener('change', () => { store.set('ds.f.' + id, id === 'fNight' ? $(id).checked : $(id).value); render(); refreshSoon(); }));
+['fStatus', 'fDrive', 'fNight', 'fType'].forEach(id => $(id).addEventListener('change', () => { store.set('ds.f.' + id, id === 'fNight' ? $(id).checked : $(id).value); render(); refreshSoon(); }));
 $('fSearch').addEventListener('input', () => { render(); refreshSoon(); });
 $('list').addEventListener('click', e => { const b = e.target.closest('button[data-id]'); if (b) openDetail(b.dataset.id); });
 $('btnExport').addEventListener('click', async () => {
-  const txt = JSON.stringify({ version: 1, updated: new Date().toLocaleDateString('en-CA'), sites: allSites().filter(x => x.source !== 'Dark Sky Discovery') }, null, 2);
+  const txt = JSON.stringify({ version: 1, updated: new Date().toLocaleDateString('en-CA'), sites: allSites().filter(x => !x.source) }, null, 2);
   try { await navigator.clipboard.writeText(txt); $('btnExport').textContent = 'Copied'; }
   catch { $('btnExport').textContent = 'Copy failed'; }
   setTimeout(() => $('btnExport').textContent = 'Copy my sites as JSON', 2000);
@@ -362,7 +408,7 @@ function placeHome() {
 }
 async function start() {
   if (store.get('ds.red', false)) { document.body.classList.add('red'); $('btnRed').setAttribute('aria-pressed', 'true'); }
-  for (const id of ['fStatus', 'fDrive']) { const v = store.get('ds.f.' + id, null); if (v !== null) $(id).value = v; }
+  for (const id of ['fStatus', 'fDrive', 'fType']) { const v = store.get('ds.f.' + id, null); if (v !== null) $(id).value = v; }
   if (!store.get('ds.viewMode', false)) { $('fDrive').value = 'map'; store.set('ds.f.fDrive', 'map'); store.set('ds.viewMode', true); } // follow the map by default
   $('fNight').checked = store.get('ds.f.fNight', true);
   map = L.map('map', { zoomControl: true }).setView([home.lat, home.lon], 10);
@@ -382,6 +428,7 @@ async function start() {
   route();
   refreshScores();
   loadDsd().then(() => { render(); route(); refreshScores(); });
+  loadNnr().then(() => { render(); route(); refreshScores(); });
   setInterval(() => { headerLine(); refreshScores(); }, 30 * 6e4);
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
