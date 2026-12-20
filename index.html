@@ -38,6 +38,17 @@
           <option value="local">My local list</option>
           <option value="Dark Sky Discovery">Dark sky sites</option>
           <option value="National Nature Reserves">National Nature Reserves</option>
+          <option value="OpenStreetMap">Parks and open ground</option>
+          <option value="Campsites">Campsites</option>
+        </select>
+      </label>
+      <label>Darkness
+        <select id="fBortle">
+          <option value="6">Bortle 6 or darker</option>
+          <option value="5">Bortle 5 or darker</option>
+          <option value="4">Bortle 4 or darker</option>
+          <option value="3">Bortle 3 or darker</option>
+          <option value="">Any</option>
         </select>
       </label>
       <label>Status
@@ -61,6 +72,7 @@
       </label>
       <label class="check"><input type="checkbox" id="fNight" checked> Hide sites closed at night</label>
     </div>
+    <p id="osmNote" class="note"></p>
     <ol id="list"></ol>
     <p id="empty" hidden>No sites yet. The Warwickshire Wildlife Trust reserves that pass the check will appear here. You can also tap <b>Add site</b> to drop your own.</p>
   </aside>
@@ -116,12 +128,13 @@
 </dialog>
 
 <footer>
-  <span>Forecast: <a href="https://open-meteo.com/">Open-Meteo</a> · UK sites: <a href="https://www.darkskydiscovery.org.uk/">Dark Sky Discovery</a>, National Nature Reserves from Natural England, NatureScot and Natural Resources Wales open data · Map tiles © Esri</span>
+  <span>Forecast: <a href="https://open-meteo.com/">Open-Meteo</a> · UK sites: <a href="https://www.darkskydiscovery.org.uk/">Dark Sky Discovery</a>, National Nature Reserves from Natural England, NatureScot and Natural Resources Wales open data · Parks and campsites © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · Darkness: <a href="https://djlorenz.github.io/astronomy/lp/">Light Pollution Atlas 2025</a>, D. Lorenz · Map tiles © Esri</span>
   <button id="btnExport" type="button">Copy my sites as JSON</button>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/suncalc@1.9.0/suncalc.js"></script>
+<script src="skygrid.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

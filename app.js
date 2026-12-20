@@ -22,6 +22,7 @@ const allSites = () => {
   const byId = new Map(curated.map(s => [s.id, s]));
   for (const s of dsd) if (!curated.some(c => near(c, s))) byId.set(s.id, s);
   for (const s of nnr) if (!curated.some(c => near(c, s)) && !dsd.some(c => near(c, s))) byId.set(s.id, s);
+  for (const s of osm.values()) if (!byId.has(s.id) && !curated.some(c => near(c, s)) && !dsd.some(c => near(c, s)) && !nnr.some(c => near(c, s))) byId.set(s.id, s);
   for (const s of local) byId.set(s.id, s.deleted ? null : s);
   return [...byId.values()].filter(Boolean);
 };
@@ -174,6 +175,74 @@ async function loadNnr(force) {
     store.set('ds.nnr', { at: Date.now(), sites: nnr });
   } catch { /* offline: keep cached copy */ }
 }
+// ---------- sky darkness for any point (Lorenz 2025 atlas grid, see skygrid.js) ----------
+let skyData = null;
+function loadSky() {
+  return new Promise(res => {
+    const g = window.UK_SKY; if (!g) return res();
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const c = document.createElement('canvas'); c.width = g.cols; c.height = g.rows;
+        const x = c.getContext('2d'); x.drawImage(img, 0, 0);
+        const d = x.getImageData(0, 0, g.cols, g.rows).data, v = new Uint8Array(g.cols * g.rows);
+        for (let i = 0; i < v.length; i++) v[i] = d[i * 4];
+        skyData = v;
+      } catch { /* canvas blocked: no estimates */ }
+      res();
+    };
+    img.onerror = () => res();
+    setTimeout(res, 4000); // never hold the app up waiting for the darkness grid
+    img.src = g.png;
+  });
+}
+const bortleOf = q => q >= 21.75 ? 1 : q >= 21.6 ? 2 : q >= 21.3 ? 3 : q >= 20.4 ? 4 : q >= 19.1 ? 5 : q >= 18.5 ? 6 : q >= 18 ? 7 : q >= 17.5 ? 8 : 9;
+function skyAt(lat, lon) {
+  const g = window.UK_SKY; if (!skyData || !g) return null;
+  const r = Math.floor((g.lat0 + g.rows * g.step - lat) / g.step), c = Math.floor((lon - g.lon0) / g.step);
+  if (r < 0 || c < 0 || r >= g.rows || c >= g.cols) return null;
+  const sqm = 16 + skyData[r * g.cols + c] / 10;
+  return { sqm: +sqm.toFixed(1), bortle: bortleOf(sqm) };
+}
+// Bortle used for filtering and display: the site's own value, else the atlas estimate.
+const siteBortle = s => s.bortle || (s.sqm && bortleOf(s.sqm)) || skyAt(s.lat, s.lon)?.bortle || null;
+const siteSqm = s => s.sqm || skyAt(s.lat, s.lon)?.sqm || null;
+
+// ---------- parks and open ground (OpenStreetMap, loaded for the map view when zoomed in) ----------
+let osm = new Map(), osmBusy = false, osmDone = new Set();
+const OSM_TYPES = { country_park: 'Country park', park: 'Park', common: 'Common', nature_reserve: 'Nature reserve', heath: 'Heath', moor: 'Moorland',
+  fell: 'Fell', viewpoint: 'Viewpoint', recreation_ground: 'Recreation ground', camp_site: 'Campsite', caravan_site: 'Caravan and camping site' };
+async function loadOsm() {
+  if (!map || map.getZoom() < 9 || osmBusy) return;
+  const b = map.getBounds(), k = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map(v => (Math.round(v * 4) / 4).toFixed(2)).join(',');
+  if (osmDone.has(k)) return;
+  osmBusy = true; $('osmNote').textContent = 'Loading parks, open ground and campsites…';
+  const bb = `(${b.getSouth().toFixed(3)},${b.getWest().toFixed(3)},${b.getNorth().toFixed(3)},${b.getEast().toFixed(3)})`;
+  const q = `[out:json][timeout:25];(nwr["leisure"~"^(park|common|nature_reserve)$"]["name"]${bb};nwr["designation"="country_park"]${bb};` +
+    `nwr["natural"~"^(heath|moor|fell)$"]["name"]${bb};node["tourism"="viewpoint"]["name"]${bb};nwr["landuse"="recreation_ground"]["name"]${bb};` +
+    `nwr["tourism"~"^(camp_site|caravan_site)$"]["name"]${bb};);out center tags 1000;`;
+  try {
+    const j = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q) }).then(r => r.ok ? r.json() : Promise.reject(r.status));
+    for (const e of j.elements || []) {
+      const t = e.tags || {}, lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon;
+      if (!t.name || lat == null || /^(private|no)$/.test(t.access || '')) continue;
+      const camp = /^(camp_site|caravan_site)$/.test(t.tourism || '');
+      const kind = camp ? t.tourism : t.designation === 'country_park' ? 'country_park' : t.leisure || t.natural || t.landuse || (t.tourism === 'viewpoint' ? 'viewpoint' : '');
+      const url = (t.website || t['contact:website'] || '').trim();
+      osm.set('osm-' + e.type[0] + e.id, { id: 'osm-' + e.type[0] + e.id, name: t.name, lat: +lat.toFixed(5), lon: +lon.toFixed(5),
+        type: OSM_TYPES[kind] || 'Open ground', owner: t.operator || '', access: camp ? 'open' : t.opening_hours && /dusk|sunset/i.test(t.opening_hours) ? 'closed' : 'unknown',
+        accessNote: camp ? 'Open overnight if you book a pitch. ' + (t.phone ? 'Phone ' + t.phone + '. ' : '') + 'Ask about site lighting and late arrivals.'
+          : t.opening_hours ? 'Opening hours: ' + t.opening_hours : 'Not recorded. Check before going at night.',
+        notes: 'From OpenStreetMap. Pin is ' + (e.type === 'node' ? 'the mapped point.' : 'the middle of the area, not the car park.'),
+        status: 'candidate', source: camp ? 'Campsites' : 'OpenStreetMap', bortle: null, sqm: null, url: /^https?:\/\//i.test(url) ? url.replace(/^http:/i, 'https:') : '' });
+    }
+    osmDone.add(k);
+    $('osmNote').textContent = '';
+  } catch { $('osmNote').textContent = 'Parks and campsites could not load just now. Zoom or pan to try again.'; }
+  osmBusy = false;
+  render(); refreshSoon();
+}
+
 const near = (a, b) => Math.abs(a.lat - b.lat) < 0.004 && Math.abs(a.lon - b.lon) < 0.006;
 
 function scoreNight(s, fc) {
@@ -214,8 +283,9 @@ const fmtDrive = m => m < 90 ? m + ' min' : (m / 60).toFixed(1).replace('.0', ''
 function filtered() {
   const view = $('fDrive').value === 'map' && map ? map.getBounds().pad(0.02) : null;
   const ty = $('fType').value;
+  const mb = +$('fBortle').value;
   const st = $('fStatus').value, dr = view ? 0 : +$('fDrive').value, night = $('fNight').checked, q = $('fSearch').value.trim().toLowerCase();
-  return allSites().filter(s => (!view || view.contains([s.lat, s.lon])) && (!ty || (ty === 'local' ? !s.source : s.source === ty)) && (!st || s.status === st) && (!dr || driveMins(s) <= dr) &&
+  return allSites().filter(s => (!view || view.contains([s.lat, s.lon])) && (!ty || (ty === 'local' ? !s.source : s.source === ty)) && (!mb || !siteBortle(s) || siteBortle(s) <= mb) && (!st || s.status === st) && (!dr || driveMins(s) <= dr) &&
     (!q || (s.name + ' ' + (s.owner || '') + ' ' + (s.type || '')).toLowerCase().includes(q)) &&
     (!night || s.access !== 'closed'));
 }
@@ -231,7 +301,7 @@ async function render() {
   $('list').innerHTML = rows.map(({ s, sc }) => `<li><button type="button" data-id="${esc(s.id)}">
       <span class="score" style="background:${colour(sc?.score)}">${sc?.score ?? '–'}</span>
       <span class="sname">${esc(s.name)}</span>
-      <span class="smeta">${esc(STATUS[s.status] || 'Candidate')} · about ${fmtDrive(driveMins(s))} · ${s.bortle ? 'Bortle ' + esc(s.bortle) : s.sqm ? 'SQM ' + esc(s.sqm) : esc((s.type || 'Darkness not rated').replace(/ \(.*\)/, ''))} · ${esc(ACCESS[s.access] || 'Access unknown')}</span>
+      <span class="smeta">${esc(STATUS[s.status] || 'Candidate')} · about ${fmtDrive(driveMins(s))} · ${siteBortle(s) ? 'Bortle ' + esc(siteBortle(s)) : 'Bortle ?'} · ${esc((s.type || 'My site').replace(/ \(.*\)/, ''))} · ${esc(ACCESS[s.access] || 'Access unknown')}</span>
     </button></li>`).join('');
   for (const { s, sc } of rows) {
     const icon = L.divIcon({ className: '', html: `<div class="pin" style="background:${colour(sc?.score)}"></div>`, iconSize: [22, 22] });
@@ -278,6 +348,9 @@ function route() {
   $('detail').hidden = !s;
   if (s) { showDetail(s); scrollTo(0, 0); } else map?.invalidateSize();
 }
+// Airbnb search over a box about 8 km around the site (Airbnb has no open listings data, so this is a search link).
+const staysUrl = s => { const dl = 0.07, dn = 0.11;
+  return `https://www.airbnb.co.uk/s/homes?search_by_map=true&ne_lat=${(s.lat + dl).toFixed(3)}&ne_lng=${(s.lon + dn).toFixed(3)}&sw_lat=${(s.lat - dl).toFixed(3)}&sw_lng=${(s.lon - dn).toFixed(3)}&zoom=12`; };
 function showDetail(s) {
   const sc = scores[s.id] || {};
   $('dName').textContent = s.name;
@@ -290,6 +363,7 @@ function showDetail(s) {
     <div class="links top">
       <a class="primary" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Directions</a>
       <a href="https://maps.apple.com/?daddr=${s.lat},${s.lon}" target="_blank" rel="noopener">Apple Maps</a>
+      <a href="${staysUrl(s)}" target="_blank" rel="noopener">Airbnb stays nearby</a>
     </div>
     <p class="verdict"><b style="color:${colour(sc.score)}">${sc.score ?? '–'}</b> ${esc(verdict)}</p>
     ${grid(sc.hours || [])}
@@ -297,7 +371,7 @@ function showDetail(s) {
     <dl>
       <dt>Status</dt><dd>${esc(STATUS[s.status] || 'Candidate')}</dd>
       ${s.owner ? `<dt>Owner</dt><dd>${esc(s.owner)}</dd>` : ''}${s.type ? `<dt>Type</dt><dd>${esc(s.type)}</dd>` : ''}
-      <dt>Darkness</dt><dd>${s.bortle ? 'Bortle ' + esc(s.bortle) : 'Bortle not set'}${s.sqm ? ' · SQM ' + esc(s.sqm) : ''}</dd>
+      <dt>Darkness</dt><dd>${siteBortle(s) ? 'Bortle ' + esc(siteBortle(s)) : 'Bortle not known'}${siteSqm(s) ? ' · SQM ' + esc(siteSqm(s)) : ''}${!s.bortle && skyAt(s.lat, s.lon) ? ' (estimate from the 2025 light pollution atlas)' : ''}</dd>
       <dt>Night access</dt><dd>${esc(ACCESS[s.access] || 'Unknown')}${s.accessNote ? '. ' + esc(s.accessNote) : ''}</dd>
       <dt>Clear horizon</dt><dd>${DIRS.filter(d => hz[d] === 'clear').join(', ') || 'Not recorded'}</dd>
       ${s.parking ? `<dt>Parking</dt><dd>${esc(s.parking)}</dd>` : ''}
@@ -391,7 +465,7 @@ $('btnRed').addEventListener('click', () => {
   const on = document.body.classList.toggle('red');
   $('btnRed').setAttribute('aria-pressed', on); store.set('ds.red', on);
 });
-['fStatus', 'fDrive', 'fNight', 'fType'].forEach(id => $(id).addEventListener('change', () => { store.set('ds.f.' + id, id === 'fNight' ? $(id).checked : $(id).value); render(); refreshSoon(); }));
+['fStatus', 'fDrive', 'fNight', 'fType', 'fBortle'].forEach(id => $(id).addEventListener('change', () => { store.set('ds.f.' + id, id === 'fNight' ? $(id).checked : $(id).value); render(); refreshSoon(); }));
 $('fSearch').addEventListener('input', () => { render(); refreshSoon(); });
 $('list').addEventListener('click', e => { const b = e.target.closest('button[data-id]'); if (b) openDetail(b.dataset.id); });
 $('btnExport').addEventListener('click', async () => {
@@ -408,7 +482,7 @@ function placeHome() {
 }
 async function start() {
   if (store.get('ds.red', false)) { document.body.classList.add('red'); $('btnRed').setAttribute('aria-pressed', 'true'); }
-  for (const id of ['fStatus', 'fDrive', 'fType']) { const v = store.get('ds.f.' + id, null); if (v !== null) $(id).value = v; }
+  for (const id of ['fStatus', 'fDrive', 'fType', 'fBortle']) { const v = store.get('ds.f.' + id, null); if (v !== null) $(id).value = v; }
   if (!store.get('ds.viewMode', false)) { $('fDrive').value = 'map'; store.set('ds.f.fDrive', 'map'); store.set('ds.viewMode', true); } // follow the map by default
   $('fNight').checked = store.get('ds.f.fNight', true);
   map = L.map('map', { zoomControl: true }).setView([home.lat, home.lon], 10);
@@ -417,13 +491,14 @@ async function start() {
     { maxZoom: 16, attribution: 'Tiles © Esri, HERE, Garmin, © OpenStreetMap contributors', ...extra });
   const dark = L.layerGroup([esri('Canvas/World_Dark_Gray_Base'), esri('Canvas/World_Dark_Gray_Reference', { pane: 'overlayPane' })]).addTo(map);
   L.control.layers({ Dark: dark, Streets: esri('World_Street_Map', { maxZoom: 18 }), Satellite: esri('World_Imagery', { maxZoom: 18 }) }).addTo(map);
-  map.on('moveend', () => { if ($('fDrive').value === 'map') { render(); refreshSoon(); } });
+  map.on('moveend', () => { if ($('fDrive').value === 'map') { render(); refreshSoon(); } if (['', 'OpenStreetMap', 'Campsites'].includes($('fType').value)) loadOsm(); });
   map.on('click', e => {
     if (adding === 'site') { setMode(false); openEditor({}, e.latlng); }
     else if (adding === 'home') { setMode(false); home = { lat: e.latlng.lat, lon: e.latlng.lng }; store.set('ds.home', home); store.set('ds.homeMoved', true); placeHome(); headerLine(); render(); }
   });
   placeHome(); headerLine();
   try { curated = window.EMBEDDED_SITES || (await (await fetch('sites.json', { cache: 'no-cache' })).json()).sites || []; } catch { curated = []; }
+  await loadSky();
   render();
   route();
   refreshScores();
