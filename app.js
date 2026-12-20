@@ -225,7 +225,7 @@ async function loadOsm() {
   try {
     let j = null;
     for (const ep of OVERPASS) { // the main server is often busy, so fall back to mirrors
-      try { const r = await fetch(ep, { method: 'POST', body: 'data=' + encodeURIComponent(q) }); if (r.ok) { j = JSON.parse(await r.text()); break; } } catch { /* try the next one */ }
+      try { const r = await fetch(ep, { method: 'POST', body: 'data=' + encodeURIComponent(q), signal: AbortSignal.timeout(20000) }); if (r.ok) { j = JSON.parse(await r.text()); break; } } catch { /* try the next one */ }
     }
     if (!j) throw new Error('no Overpass server answered');
     for (const e of j.elements || []) {
