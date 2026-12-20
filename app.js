@@ -1,4 +1,4 @@
-const BUILD = '2026-12-20 16:25'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-20 17:10'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -20,6 +20,18 @@ let forecasts = store.get('ds.fc', {});         // key -> {at, hours:[...]}
 let markers = {}, homeMarker, map, adding = false, editingId = null;
 
 // The merged list is cached and only rebuilt when a source changes; duplicates are found with a coarse grid, not by comparing every pair.
+// Favourites: kept on this device as small copies of each site, so a favourite shows even before its area's data has loaded.
+let favs = store.get('ds.favs', {});
+const isFav = id => !!favs[id];
+function toggleFav(id) {
+  if (favs[id]) delete favs[id];
+  else { const s = allSites().find(x => x.id === id); if (!s) return; favs[id] = { ...s }; }
+  store.set('ds.favs', favs);
+  render(); const d = detailSite(); if (d && d.id === id) showDetail(d);
+  document.querySelectorAll(`[data-fav="${CSS.escape(id)}"]`).forEach(b => { b.setAttribute('aria-pressed', isFav(id)); b.textContent = isFav(id) ? '★' : '☆'; });
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-fav]'); if (b) { e.preventDefault(); e.stopPropagation(); toggleFav(b.dataset.fav); } }, true); // capture: map popups stop clicks from bubbling
+const favBtn = (s, cls = 'fav') => `<button type="button" class="${cls}" data-fav="${esc(s.id)}" aria-pressed="${isFav(s.id)}" aria-label="Favourite" title="Add to or remove from favourites">${isFav(s.id) ? '★' : '☆'}</button>`;
 let baseKey = '', baseSites = [];
 const CAMP_WORDS = new Set(['the', 'and', 'camp', 'camping', 'campsite', 'campground', 'caravan', 'caravans', 'caravanning', 'park', 'club', 'site', 'touring', 'holiday', 'holidays', 'glamping', 'motorhome', 'certificated', 'pitches', 'leisure']);
 const allSites = () => {
@@ -43,8 +55,10 @@ const allSites = () => {
     }
     baseSites = [...byId.values()]; baseSites.src = curated; baseKey = key;
   }
-  if (!local.length) return baseSites;
+  const missing = Object.values(favs).filter(f => !baseSites.some(x => x.id === f.id));
+  if (!local.length && !missing.length) return baseSites;
   const byId = new Map(baseSites.map(x => [x.id, x]));
+  for (const f of missing) byId.set(f.id, f);
   for (const x of local) byId.set(x.id, x.deleted ? null : x);
   return [...byId.values()].filter(Boolean);
 };
@@ -373,6 +387,7 @@ function filtered() {
   const ty = $('fType').value;
   const mb = +$('fBortle').value;
   const st = $('fStatus').value, dr = view ? 0 : +$('fDrive').value, night = $('fNight').checked, q = PC.test($('fSearch').value) ? '' : $('fSearch').value.trim().toLowerCase();
+  if (ty === 'fav') return allSites().filter(s => isFav(s.id)); // favourites ignore the other filters
   return allSites().filter(s => (!view || view.contains([s.lat, s.lon])) && (!ty || (ty === 'local' ? !s.source : s.source === ty)) && (!mb || !siteBortle(s) || siteBortle(s) <= mb) && (!st || s.status === st) && (!dr || driveMins(s) <= dr) &&
     (!q || (s.name + ' ' + (s.owner || '') + ' ' + (s.type || '')).toLowerCase().includes(q)) &&
     (!night || s.access !== 'closed'));
@@ -388,17 +403,17 @@ async function render() {
     .sort((a, b) => Math.round((b.sc?.score ?? -10) / 10) - Math.round((a.sc?.score ?? -10) / 10) || (b.s.sqm || 0) - (a.s.sqm || 0) || driveMins(a.s) - driveMins(b.s));
   $('list').innerHTML = rows.map(({ s, sc }) => `<li><button type="button" data-id="${esc(s.id)}">
       <span class="score b${siteBortle(s) || 0}" style="--sc:${colour(sc?.score)}" title="Left: tonight ${sc?.score ?? 'no forecast'}. Right: sky Bortle ${siteBortle(s) || 'unknown'}">${sc?.score ?? '–'}</span>
-      <span class="sname">${esc(s.name)}</span>
+      <span class="sname">${isFav(s.id) ? '<span class="star" aria-label="Favourite">★</span> ' : ''}${esc(s.name)}</span>
       <span class="smeta">${esc(STATUS[s.status] || 'Candidate')} · about ${fmtDrive(driveMins(s))} · ${siteBortle(s) ? 'Bortle ' + esc(siteBortle(s)) : 'Bortle ?'} · ${esc((s.type || 'My site').replace(/ \(.*\)/, ''))} · ${esc(ACCESS[s.access] || 'Access unknown')}</span>
-    </button><a class="dlink" href="#site-${encodeURIComponent(s.id)}" aria-label="Details for ${esc(s.name)}">Details ›</a></li>`).join('') ||
-    (allSites().length ? '<li class="nomatch">No sites match these filters. Try another Type, a longer drive, or Darkness set to Bortle 6 or Any.</li>' : '');
+    </button>${favBtn(s)}<a class="dlink" href="#site-${encodeURIComponent(s.id)}" aria-label="Details for ${esc(s.name)}">Details ›</a></li>`).join('') ||
+    (allSites().length ? `<li class="nomatch">${$('fType').value === 'fav' ? 'No favourites yet. Tap ☆ next to a site to add it.' : 'No sites match these filters. Try another Type, a longer drive, or Darkness set to Bortle 6 or Any.'}</li>` : '');
   for (const { s, sc } of rows) {
     const icon = L.divIcon({ className: '', html: `<div class="pin b${siteBortle(s) || 0}" style="--sc:${colour(sc?.score)}"></div>`, iconSize: [22, 22] });
     if (markers[s.id]) markers[s.id].setLatLng([s.lat, s.lon]).setIcon(icon);
     else markers[s.id] = L.marker([s.lat, s.lon], { icon, title: s.name }).addTo(map)
       .bindPopup(() => `<b>${esc(s.name)}</b><br>${scores[s.id]?.score ?? '–'} tonight · about ${fmtDrive(driveMins(s))}<br>
         <span class="key b${siteBortle(s) || 0}"><i></i></span> ${siteBortle(s) ? `Bortle ${siteBortle(s)}${siteSqm(s) ? ` (SQM ${(+siteSqm(s)).toFixed(1)})` : ''}` : 'Bortle unknown'}${s.type ? ' · ' + esc(s.type.replace(/ \(.*\)/, '')) : ''}<br>
-        <span class="pbtns"><a class="pbtn" href="#site-${encodeURIComponent(s.id)}">Details ›</a><a class="pbtn" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Directions</a></span>`);
+        <span class="pbtns">${favBtn(s, 'pbtn pfav')}<a class="pbtn" href="#site-${encodeURIComponent(s.id)}">Details ›</a><a class="pbtn" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Directions</a></span>`);
   }
 }
 
@@ -451,6 +466,7 @@ function showDetail(s) {
   const dewHour = sc.hours?.find(h => h.temp - h.dew < 2);
   $('dBody').innerHTML = `
     <div class="links top">
+      <button type="button" class="favbig" data-fav="${esc(s.id)}" aria-pressed="${isFav(s.id)}">${isFav(s.id) ? '★ Favourite' : '☆ Add to favourites'}</button>
       <a class="primary" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Directions</a>
       <a href="https://maps.apple.com/?daddr=${s.lat},${s.lon}" target="_blank" rel="noopener">Apple Maps</a>
       <a href="https://www.google.com/maps/search/campsites/@${s.lat},${s.lon},12z" target="_blank" rel="noopener">Campsites nearby</a>
