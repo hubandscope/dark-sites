@@ -1,4 +1,4 @@
-const BUILD = '2026-12-21 10:15'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-21 10:30'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -457,6 +457,12 @@ async function render() {
     </button>${favBtn(s)}<a class="dlink" href="#site-${encodeURIComponent(s.id)}" aria-label="Details for ${esc(s.name)}">Details</a></li>`).join('') ||
     (allSites().length ? `<li class="nomatch">${$('fType').value === 'fav' ? 'No favourites yet. Tap ☆ next to a site to add it.' : 'No sites match these filters. Try another Type, a longer drive, or Darkness set to Bortle 6 or Any.'}</li>` : '');
   $('tabCount').textContent = rows.length ? `(${rows.length})` : '';
+  // Tonight's pick: the top of the list (best weather band, then darkest sky, then shortest drive), if it is at least "patchy".
+  const top = rows.find(r => r.sc?.score != null && r.s.status !== 'rejected'), pk = $('pick');
+  pk.hidden = !top || $('fType').value === 'fav';
+  if (top) pk.innerHTML = top.sc.score >= 35
+    ? `Tonight's pick: <button type="button" data-pick="${esc(top.s.id)}">${esc(top.s.name)} · ${top.sc.score}/100 · ${siteBortle(top.s) ? 'Bortle ' + esc(siteBortle(top.s)) + ' · ' : ''}about ${fmtDrive(driveMins(top.s))}</button>`
+    : 'Tonight\'s pick: none of the sites shown looks good tonight.';
   for (const { s, sc } of rows) {
     const icon = L.divIcon({ className: '', html: `<div class="pin b${siteBortle(s) || 0}" style="--sc:${colour(sc?.score)}"></div>`, iconSize: [22, 22] });
     if (markers[s.id]) markers[s.id].setLatLng([s.lat, s.lon]).setIcon(icon);
@@ -755,6 +761,7 @@ function setCentre(ll, label) {
   render(); refreshSoon(); loadOsm();
 }
 $('btnBackHome').addEventListener('click', () => setCentre(null));
+$('pick').addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (b) zoomTo(b.dataset.pick); });
 // Tapping a site in the list zooms the map to it and opens its popup (the popup links to the details page).
 $('list').addEventListener('click', e => { const b = e.target.closest('button[data-id]'); if (b) zoomTo(b.dataset.id); });
 function zoomTo(id) {
