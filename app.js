@@ -1,4 +1,4 @@
-const BUILD = '2026-12-21 09:45'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-21 10:05'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -35,7 +35,7 @@ const favBtn = (s, cls = 'fav') => `<button type="button" class="${cls}" data-fa
 let baseKey = '', baseSites = [];
 const CAMP_WORDS = new Set(['the', 'and', 'camp', 'camping', 'campsite', 'campground', 'caravan', 'caravans', 'caravanning', 'park', 'club', 'site', 'touring', 'holiday', 'holidays', 'glamping', 'motorhome', 'certificated', 'pitches', 'leisure']);
 const allSites = () => {
-  const key = [curated.length, dsd.length, nnr.length, ovc.length, osm.size].join('|');
+  const key = [curated.length, dsd.length, nnr.length, wild.length, ovc.length, osm.size].join('|');
   if (key !== baseKey || baseSites.src !== curated) {
     const grid = new Map(), cell = (la, lo) => Math.round(la * 100) + ':' + Math.round(lo * 100);
     const taken = p => { const r = Math.round(p.lat * 100), c = Math.round(p.lon * 100);
@@ -46,7 +46,7 @@ const allSites = () => {
     // Campsites from two sources often sit a little apart (office vs field), so also match them by name within ~2 km.
     const campKey = n => (n.toLowerCase().replace(/[^a-z ]/g, ' ').split(' ').filter(w => w.length > 2 && !CAMP_WORDS.has(w))[0] || '');
     const camps = new Map();
-    for (const list of [dsd, nnr, ovc, [...osm.values()]]) {
+    for (const list of [dsd, nnr, wild, ovc, [...osm.values()]]) {
       const add = list.filter(x => !byId.has(x.id) && !taken(x) &&
         !(x.source === 'Campsites' && (camps.get(campKey(x.name)) || []).some(o => Math.abs(o.lat - x.lat) < 0.02 && Math.abs(o.lon - x.lon) < 0.03)));
       for (const x of add) if (x.source === 'Campsites') { const k = campKey(x.name); if (k) (camps.get(k) || camps.set(k, []).get(k)).push(x); }
@@ -282,6 +282,41 @@ const idb = (() => { let p; return () => p ||= new Promise(res => { try { const 
 async function tileGet(k) { const db = await idb(); if (!db) return null;
   return new Promise(res => { try { const q = db.transaction('osm').objectStore('osm').get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); } catch { res(null); } }); }
 async function tilePut(k, v) { const db = await idb(); if (!db) return; try { db.transaction('osm', 'readwrite').objectStore('osm').put(v, k); } catch {} }
+// Bothies and backcountry camping spots for the whole UK from OpenStreetMap: one small request, kept for 30 days.
+let wild = [];
+async function loadWild() {
+  const saved = await tileGet('wild:v1');
+  if (saved && Date.now() - saved.at < 30 * 864e5) { wild = saved.sites; return; }
+  const q = '[out:json][timeout:40];area["ISO3166-1"="GB"][admin_level=2]->.uk;(nwr["tourism"="wilderness_hut"](area.uk);nwr["tourism"="camp_site"]["backcountry"="yes"](area.uk););out center tags;';
+  let j = null;
+  for (const ep of [...OVERPASS]) {
+    try { const r = await fetch(ep, { method: 'POST', body: 'data=' + encodeURIComponent(q), signal: AbortSignal.timeout(40000) }); if (r.ok) j = JSON.parse(await r.text()); } catch { /* try the next one */ }
+    if (j) break;
+  }
+  if (!j) { if (saved) wild = saved.sites; return; } // keep an old copy rather than nothing
+  const got = [];
+  for (const e of j.elements || []) {
+    const t = e.tags || {}, lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon;
+    if (lat == null || /^(private|no)$/.test(t.access || '')) continue;
+    const hut = t.tourism === 'wilderness_hut', web = t.website || t['contact:website'] || '';
+    got.push({ id: 'wild-' + e.type[0] + e.id, name: t.name || (hut ? 'Bothy or shelter (unnamed)' : 'Wild camping spot (unnamed)'), lat, lon,
+      type: hut ? 'Bothy' : 'Wild camping spot', owner: t.operator || '', access: 'open', source: 'Wild camping', status: 'candidate', url: web,
+      accessNote: hut ? 'A simple unlocked shelter, usually free and first come, first served. Some are locked or need booking, so check before you rely on it.'
+        : 'An informal pitch with few or no facilities. Check locally that camping is still allowed.',
+      notes: 'From OpenStreetMap, not checked by visit. Often a long walk from the nearest road, so the drive time is only to the general area.' });
+  }
+  wild = got; tilePut('wild:v1', { at: Date.now(), sites: got });
+}
+// Where wild camping is generally allowed: Scotland (access code) and parts of Dartmoor (National Park map). Rough outlines, so the wording stays cautious.
+function wildRule(s) {
+  const { lat, lon } = s;
+  const ni = lon < -5.42 && lat < 55.32;
+  const scot = !ni && (lon > -3.1 ? lat > 55.0 + (lon + 3.1) * 0.76 : lon > -3.7 ? lat > 54.93 : lat > 54.6);
+  if (scot) return 'Scotland: wild camping is generally allowed on unenclosed land if you follow the <a href="https://www.outdooraccess-scotland.scot/practical-guide-all/camping" target="_blank" rel="noopener">Scottish Outdoor Access Code</a>. Parts of Loch Lomond and the Trossachs need a <a href="https://www.lochlomond-trossachs.org/things-to-do/camping/campingbyelaws/" target="_blank" rel="noopener">permit</a> in season.';
+  if (lat > 50.42 && lat < 50.75 && lon > -4.15 && lon < -3.72) return 'Dartmoor: backpack camping for a night or two is allowed in some areas of open moor. Check the National Park\'s <a href="https://www.dartmoor.gov.uk/about-us/about-us-maps/camping-map" target="_blank" rel="noopener">camping map</a> first.';
+  return s.source === 'Wild camping' ? 'Outside Scotland and parts of Dartmoor, wild camping needs the landowner\'s permission.' : '';
+}
+
 // Parks and campsites load in 0.5° tiles: around home for a drive-time filter (up to an hour), else for the map view when zoomed in.
 const OSM_TILE = 0.5;
 let osmAgain = false;
@@ -528,6 +563,7 @@ function showDetail(s) {
       ${s.parking ? `<dt>Parking</dt><dd>${esc(s.parking)}</dd>` : ''}
       ${s.facilities ? `<dt>Facilities</dt><dd>${esc(s.facilities)}</dd>` : ''}
       ${s.safety ? `<dt>Safety</dt><dd>${esc(s.safety)}</dd>` : ''}
+      ${wildRule(s) ? `<dt>Wild camping</dt><dd>${wildRule(s)}</dd>` : ''}
       ${s.notes ? `<dt>Notes</dt><dd>${esc(s.notes)}</dd>` : ''}
       <dt>Location</dt><dd>${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}${s.postcode ? ' · ' + esc(s.postcode) : ''}</dd>
       <dt>Drive</dt><dd>About ${fmtDrive(driveMins(s))} from ${centre ? 'the search point' : 'home'}${s.driveMin && !centre && !store.get('ds.homeMoved', false) ? '' : ' (estimate)'}</dd>
@@ -771,6 +807,7 @@ async function start() {
   loadNnr().then(() => { render(); route(); refreshScores(); });
   loadOsm();
   loadCamps().then(() => { render(); route(); refreshSoon(); });
+  loadWild().then(() => { render(); route(); refreshSoon(); });
   setInterval(() => { headerLine(); refreshScores(); }, 30 * 6e4);
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     // When a new version installs, reload once so the page runs it without a manual refresh.
