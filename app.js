@@ -1,4 +1,4 @@
-const BUILD = '2026-12-21 15:40'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-21 16:05'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -35,7 +35,7 @@ const favBtn = (s, cls = 'fav') => `<button type="button" class="${cls}" data-fa
 let baseKey = '', baseSites = [];
 const CAMP_WORDS = new Set(['the', 'and', 'camp', 'camping', 'campsite', 'campground', 'caravan', 'caravans', 'caravanning', 'park', 'club', 'site', 'touring', 'holiday', 'holidays', 'glamping', 'motorhome', 'certificated', 'pitches', 'leisure']);
 const allSites = () => {
-  const key = [curated.length, dsd.length, nnr.length, nt.length, wild.length, ovc.length, osm.size].join('|');
+  const key = [curated.length, dsd.length, nnr.length, nt.length, heritage.length, wild.length, ovc.length, osm.size].join('|');
   if (key !== baseKey || baseSites.src !== curated) {
     const grid = new Map(), cell = (la, lo) => Math.round(la * 100) + ':' + Math.round(lo * 100);
     const taken = p => { const r = Math.round(p.lat * 100), c = Math.round(p.lon * 100);
@@ -46,7 +46,7 @@ const allSites = () => {
     // Campsites from two sources often sit a little apart (office vs field), so also match them by name within ~2 km.
     const campKey = n => (n.toLowerCase().replace(/[^a-z ]/g, ' ').split(' ').filter(w => w.length > 2 && !CAMP_WORDS.has(w))[0] || '');
     const camps = new Map();
-    for (const list of [dsd, nnr, nt, wild, ovc, [...osm.values()]]) {
+    for (const list of [dsd, nnr, nt, heritage, wild, ovc, [...osm.values()]]) {
       const add = list.filter(x => !byId.has(x.id) && !taken(x) &&
         // National Trust land already hand-picked (its car park pin can be a mile from the middle of the land)
         !(x.source === 'National Trust' && curated.some(c => /National Trust/.test((c.owner || '') + (c.type || '')) && Math.abs(c.lat - x.lat) < 0.02 && Math.abs(c.lon - x.lon) < 0.03)) &&
@@ -203,6 +203,19 @@ async function loadCamps() {
   ovc = (doc?.sites || []).map(([id, name, lat, lon, kind, url]) => ({ id: 'ov-' + id, name, lat, lon, type: OV_TYPE[kind] || 'Campsite', owner: '',
     access: 'open', accessNote: 'Open overnight if you book a pitch. Ask about site lighting and late arrivals.',
     notes: 'From Overture Maps open data. Pin may be the office or entrance rather than the pitches.', status: 'candidate', source: 'Campsites', url }));
+}
+// Stone circles, ruins and castles as foregrounds for wide-field photos, from OpenStreetMap (built into data/heritage-uk.json).
+let heritage = [];
+const HT_TYPE = { s: 'Stone circle', c: 'Castle', a: 'Abbey or priory', r: 'Ruins', n: 'Ancient site' };
+const HT_OWNER = { e: 'English Heritage', c: 'Cadw', h: 'Historic Environment Scotland' };
+async function loadHeritage() {
+  let doc = window.EMBEDDED_HERITAGE;
+  if (!doc) try { doc = await fetch('data/heritage-uk.json').then(r => r.ok ? r.json() : null); } catch { doc = null; }
+  heritage = (doc?.sites || []).map(([id, name, lat, lon, kind, op, url]) => ({ id: 'ht-' + id, name, lat, lon, type: HT_TYPE[kind] || 'Historic site', owner: HT_OWNER[op] || '',
+    access: 'unknown', source: 'Heritage', status: 'candidate', url,
+    accessNote: kind === 's' || kind === 'n' ? 'Often on open ground, but some are on private farmland. Free heritage sites are usually signed as open in daylight only, so check locally before a night visit.'
+      : 'May be fenced, gated or charge entry, and free heritage sites are usually signed as open in daylight only. Often it can still be photographed from outside.',
+    notes: 'A foreground for wide-field and Milky Way photos. From OpenStreetMap, not checked by visit.' }));
 }
 async function loadNnr(force) {
   const cached = store.get('ds.nnr', { at: 0, sites: [] });
@@ -863,6 +876,7 @@ async function start() {
   loadCamps().then(() => { render(); route(); refreshSoon(); });
   loadWild().then(() => { render(); route(); refreshSoon(); });
   loadNt().then(() => { render(); route(); refreshSoon(); });
+  loadHeritage().then(() => { render(); route(); refreshSoon(); });
   setInterval(() => { headerLine(); refreshScores(); }, 30 * 6e4);
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     // When a new version installs, reload once so the page runs it without a manual refresh.
