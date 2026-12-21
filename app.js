@@ -1,4 +1,4 @@
-const BUILD = '2026-12-21 09:25'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-21 09:35'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -103,9 +103,18 @@ const HOURLY = '&hourly=cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_
 const toHours = h => h.time.map((t, j) => ({ t: t * 1000, cloud: h.cloud_cover[j], low: h.cloud_cover_low[j], mid: h.cloud_cover_mid[j],
   high: h.cloud_cover_high[j], wind: h.wind_speed_10m[j], temp: h.temperature_2m[j], dew: h.dew_point_2m[j],
   rh: h.relative_humidity_2m?.[j], rain: h.precipitation_probability?.[j], seeing: null, transp: null }));
+const fcBusy = new Map(); // square -> the request already fetching it
 async function fetchForecasts(sites) {
   if (fcLimited()) return;
-  const need = [...new Map(sites.filter(s => !fcFresh(s)).map(s => [fcKey(s), s])).values()];
+  const waiting = [...new Set(sites.map(s => fcBusy.get(fcKey(s))).filter(Boolean))];
+  const mine = fetchFresh(sites);
+  await Promise.all([mine, ...waiting]);
+}
+async function fetchFresh(sites) {
+  let done; const flag = new Promise(r => done = r);
+  // Skip squares that are already being fetched, so overlapping refreshes don't ask twice.
+  const need = [...new Map(sites.filter(s => !fcFresh(s) && !fcBusy.has(fcKey(s))).map(s => [fcKey(s), s])).values()];
+  need.forEach(s => fcBusy.set(fcKey(s), flag));
   for (let i = 0; i < need.length; i += 50) {
     const batch = need.slice(i, i + 50);
     try {
@@ -116,6 +125,7 @@ async function fetchForecasts(sites) {
       j.forEach((d, n) => { if (d?.hourly) forecasts[fcKey(batch[n])] = { at: Date.now(), hours: toHours(d.hourly) }; });
     } catch (e) { if (e === 429) { fcBlocked = Date.now(); store.set('ds.fcBlocked', fcBlocked); break; } /* otherwise offline: keep whatever we had */ }
   }
+  need.forEach(s => fcBusy.delete(fcKey(s))); done();
   for (const k in forecasts) if (Date.now() - forecasts[k].at > 2 * 864e5) delete forecasts[k];
   store.set('ds.fc', forecasts);
 }
@@ -434,7 +444,7 @@ function popupWx(s) {
 async function refreshScores() {
   const c = $('fDrive').value === 'map' && map ? map.getCenter() : null;
   const dist = s => c ? (s.lat - c.lat) ** 2 + ((s.lon - c.lng) * 0.6) ** 2 : driveMins(s);
-  const want = filtered().sort((a, b) => dist(a) - dist(b)).slice(0, 150);
+  const want = filtered().sort((a, b) => dist(a) - dist(b)).slice(0, 80);
   const open = detailSite(); if (open) want.push(open);
   await fetchForecasts(want);
   for (const s of allSites()) { const fc = getFc(s); if (fc) { scores[s.id] = scoreNight(s, fc); scores[s.id].fc = fc; } }
