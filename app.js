@@ -1,4 +1,4 @@
-const BUILD = '2026-12-21 15:30'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-21 15:40'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -48,6 +48,8 @@ const allSites = () => {
     const camps = new Map();
     for (const list of [dsd, nnr, nt, wild, ovc, [...osm.values()]]) {
       const add = list.filter(x => !byId.has(x.id) && !taken(x) &&
+        // National Trust land already hand-picked (its car park pin can be a mile from the middle of the land)
+        !(x.source === 'National Trust' && curated.some(c => /National Trust/.test((c.owner || '') + (c.type || '')) && Math.abs(c.lat - x.lat) < 0.02 && Math.abs(c.lon - x.lon) < 0.03)) &&
         !(x.source === 'Campsites' && (camps.get(campKey(x.name)) || []).some(o => Math.abs(o.lat - x.lat) < 0.02 && Math.abs(o.lon - x.lon) < 0.03)));
       for (const x of add) if (x.source === 'Campsites') { const k = campKey(x.name); if (k) (camps.get(k) || camps.set(k, []).get(k)).push(x); }
       for (const x of add) byId.set(x.id, x);
