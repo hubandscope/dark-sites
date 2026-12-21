@@ -1,4 +1,4 @@
-const BUILD = '2026-12-21 11:00'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-21 11:15'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {

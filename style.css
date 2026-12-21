@@ -181,3 +181,24 @@ body.red .score{text-shadow:none}
 
 #pinNote{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);z-index:500;margin:0;padding:4px 12px;border-radius:14px;background:#000c;color:#fff;font-size:12px;white-space:nowrap;pointer-events:none}
 #list li.nomatch button{display:inline-block;width:auto;min-height:36px;padding:4px 12px;margin-left:6px;color:var(--accent);border-color:var(--accent)}
+
+/* Compact list rows, so more sites fit on screen. */
+#list{gap:5px}
+#list li{grid-template-columns:1fr 46px;gap:3px}
+#list li button{padding:5px 8px;grid-template-columns:36px 1fr;gap:0 9px;min-height:0}
+#list .score{width:36px;height:36px;font-size:14px}
+#list .sname{font-size:14px;line-height:1.25}
+#list .smeta{font-size:11.5px;line-height:1.3}
+#list .fav{font-size:14px;min-height:20px}
+#list .dlink{font-size:11px;min-height:20px}
+/* Compact filters, so the list starts higher up. */
+.filters{gap:5px 8px;margin-bottom:6px}
+.filters label{font-size:12px}
+.filters select,.filters input[type=search]{min-height:34px;padding:4px 8px;font-size:14px}
+.filters .note{grid-column:1/-1;margin:0;font-size:12px}
+.check{font-size:13px!important}
+.check input{width:18px;min-height:18px}
+.legend{margin:2px 0 4px;font-size:11px}
+#osmNote{margin:2px 0 6px;font-size:12px}
+#side{padding:8px 12px}
+@media(max-width:800px){.filters select,.filters input[type=search]{min-height:42px;font-size:16px}.filters{gap:8px 10px}}
