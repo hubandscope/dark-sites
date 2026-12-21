@@ -1,5 +1,5 @@
 // Offline cache: app shell and libraries cache-first, sites.json network-first.
-const CACHE = 'dark-sites-v10';
+const CACHE = 'dark-sites-v11';
 const SHELL = ['./', './index.html', './style.css', './app.js', './skygrid.js', './sites.json', './manifest.webmanifest', './icon.svg',
   'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css',
   'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js',
@@ -10,7 +10,7 @@ self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
   // Forecasts are cached by the app itself in localStorage; let them go straight to the network.
-  if (/open-meteo|cloudflareinsights|7timer|docs\.google|googleusercontent|postcodes\.io|nominatim|services\d*\.arcgis\.com/.test(u.host)) return;
+  if (/open-meteo|cloudflareinsights|7timer|docs\.google|googleusercontent|postcodes\.io|nominatim|services[\w-]*\.arcgis\.com/.test(u.host)) return;
   const tile = /server\.arcgisonline\.com|tile\.openstreetmap\.org/.test(u.host);
   if (u.pathname.endsWith('sites.json')) {
     e.respondWith(fetch(e.request).then(r => { const c = r.clone(); caches.open(CACHE).then(x => x.put(e.request, c)); return r; }).catch(() => caches.match(e.request)));

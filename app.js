@@ -1,4 +1,4 @@
-const BUILD = '2026-12-21 11:40'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-21 15:30'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -35,7 +35,7 @@ const favBtn = (s, cls = 'fav') => `<button type="button" class="${cls}" data-fa
 let baseKey = '', baseSites = [];
 const CAMP_WORDS = new Set(['the', 'and', 'camp', 'camping', 'campsite', 'campground', 'caravan', 'caravans', 'caravanning', 'park', 'club', 'site', 'touring', 'holiday', 'holidays', 'glamping', 'motorhome', 'certificated', 'pitches', 'leisure']);
 const allSites = () => {
-  const key = [curated.length, dsd.length, nnr.length, wild.length, ovc.length, osm.size].join('|');
+  const key = [curated.length, dsd.length, nnr.length, nt.length, wild.length, ovc.length, osm.size].join('|');
   if (key !== baseKey || baseSites.src !== curated) {
     const grid = new Map(), cell = (la, lo) => Math.round(la * 100) + ':' + Math.round(lo * 100);
     const taken = p => { const r = Math.round(p.lat * 100), c = Math.round(p.lon * 100);
@@ -46,7 +46,7 @@ const allSites = () => {
     // Campsites from two sources often sit a little apart (office vs field), so also match them by name within ~2 km.
     const campKey = n => (n.toLowerCase().replace(/[^a-z ]/g, ' ').split(' ').filter(w => w.length > 2 && !CAMP_WORDS.has(w))[0] || '');
     const camps = new Map();
-    for (const list of [dsd, nnr, wild, ovc, [...osm.values()]]) {
+    for (const list of [dsd, nnr, nt, wild, ovc, [...osm.values()]]) {
       const add = list.filter(x => !byId.has(x.id) && !taken(x) &&
         !(x.source === 'Campsites' && (camps.get(campKey(x.name)) || []).some(o => Math.abs(o.lat - x.lat) < 0.02 && Math.abs(o.lon - x.lon) < 0.03)));
       for (const x of add) if (x.source === 'Campsites') { const k = campKey(x.name); if (k) (camps.get(k) || camps.set(k, []).get(k)).push(x); }
@@ -282,6 +282,33 @@ const idb = (() => { let p; return () => p ||= new Promise(res => { try { const 
 async function tileGet(k) { const db = await idb(); if (!db) return null;
   return new Promise(res => { try { const q = db.transaction('osm').objectStore('osm').get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); } catch { res(null); } }); }
 async function tilePut(k, v) { const db = await idb(); if (!db) return; try { db.transaction('osm', 'readwrite').objectStore('osm').put(v, k); } catch {} }
+// National Trust land in England and Wales that is open on foot at any time ("Always Open" in the Trust's open data, CC BY 4.0). Kept for 30 days.
+let nt = [];
+const NT_URL = 'https://services-eu1.arcgis.com/NPIbx47lsIiu2pqz/arcgis/rest/services/National_Trust_Open_Data_Land_Always_Open/FeatureServer/0';
+async function loadNt() {
+  const saved = await tileGet('nt:v1');
+  if (saved && Date.now() - saved.at < 30 * 864e5) { nt = saved.sites; return; }
+  try {
+    const feats = [];
+    for (let off = 0; off < 6000; off += 1000) {
+      const j = await fetch(`${NT_URL}/query?where=1%3D1&outFields=ID,Name,Shape__Area_2&returnGeometry=false&returnCentroid=true&outSR=4326&f=json&resultRecordCount=1000&resultOffset=${off}`).then(r => r.json());
+      if (j.error) throw j.error;
+      feats.push(...(j.features || []));
+      if (!j.exceededTransferLimit && (j.features || []).length < 1000) break;
+    }
+    const best = new Map(); // one pin per named place: its largest piece, and nothing under 5 hectares
+    for (const f of feats) {
+      const a = f.attributes, size = a.Shape__Area_2 || 0, name = (a.Name || '').trim();
+      if (!f.centroid || !name || size < 5e4) continue;
+      if (!best.has(name) || size > best.get(name).size) best.set(name, { f, size });
+    }
+    nt = [...best.entries()].map(([name, { f, size }]) => ({ id: 'nt-' + f.attributes.ID, name, lat: +f.centroid.y.toFixed(5), lon: +f.centroid.x.toFixed(5),
+      owner: 'National Trust', type: 'National Trust open land', access: 'open', source: 'National Trust', status: 'candidate',
+      accessNote: 'Open to walk onto at any time. Car parks can have their own hours, charges or locked gates, and camping is not allowed.',
+      notes: `About ${size >= 1e6 ? (size / 1e6).toFixed(1) + ' km²' : Math.round(size / 1e4) + ' hectares'} of open-access land. The pin is the middle of the land, not the car park. Houses, gardens and farmed fields inside it are not included.` }));
+    tilePut('nt:v1', { at: Date.now(), sites: nt });
+  } catch { if (saved) nt = saved.sites; /* offline: keep the old copy */ }
+}
 // Bothies and backcountry camping spots for the whole UK from OpenStreetMap: one small request, kept for 30 days.
 let wild = [];
 async function loadWild() {
@@ -833,6 +860,7 @@ async function start() {
   loadOsm();
   loadCamps().then(() => { render(); route(); refreshSoon(); });
   loadWild().then(() => { render(); route(); refreshSoon(); });
+  loadNt().then(() => { render(); route(); refreshSoon(); });
   setInterval(() => { headerLine(); refreshScores(); }, 30 * 6e4);
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     // When a new version installs, reload once so the page runs it without a manual refresh.
