@@ -1,4 +1,4 @@
-const BUILD = '2026-12-21 16:05'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-21 17:10'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -9,7 +9,7 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
 };
 const DIRS = ['N','NE','E','SE','S','SW','W','NW'];
-const ACCESS = { open:'Open after dark', permit:'Permit or permission needed', members:'Members only', closed:'Closed after dusk', unknown:'Unknown' };
+const ACCESS = { open:'Open after dark', permit:'Permit or permission needed', members:'Members only', closed:'Closed after dusk', guests:'Guests only', unknown:'Unknown' };
 const STATUS = { candidate:'Candidate', verified:'Verified by visit', rejected:'Rejected' };
 const RAD = 180 / Math.PI;
 
@@ -35,7 +35,7 @@ const favBtn = (s, cls = 'fav') => `<button type="button" class="${cls}" data-fa
 let baseKey = '', baseSites = [];
 const CAMP_WORDS = new Set(['the', 'and', 'camp', 'camping', 'campsite', 'campground', 'caravan', 'caravans', 'caravanning', 'park', 'club', 'site', 'touring', 'holiday', 'holidays', 'glamping', 'motorhome', 'certificated', 'pitches', 'leisure']);
 const allSites = () => {
-  const key = [curated.length, dsd.length, nnr.length, nt.length, heritage.length, wild.length, ovc.length, osm.size].join('|');
+  const key = [curated.length, dsd.length, nnr.length, nt.length, heritage.length, stays.length, wild.length, ovc.length, osm.size].join('|');
   if (key !== baseKey || baseSites.src !== curated) {
     const grid = new Map(), cell = (la, lo) => Math.round(la * 100) + ':' + Math.round(lo * 100);
     const taken = p => { const r = Math.round(p.lat * 100), c = Math.round(p.lon * 100);
@@ -55,6 +55,7 @@ const allSites = () => {
       for (const x of add) byId.set(x.id, x);
       for (const x of add) put(x); // a source's own entries are not deduped against each other
     }
+    for (const x of stays) if (!byId.has(x.id)) byId.set(x.id, x); // stays have their own Type, so they neither hide nor are hidden by nearby sites
     baseSites = [...byId.values()]; baseSites.src = curated; baseKey = key;
   }
   const missing = Object.values(favs).filter(f => !baseSites.some(x => x.id === f.id));
@@ -216,6 +217,17 @@ async function loadHeritage() {
     accessNote: kind === 's' || kind === 'n' ? 'Often on open ground, but some are on private farmland. Free heritage sites are usually signed as open in daylight only, so check locally before a night visit.'
       : 'May be fenced, gated or charge entry, and free heritage sites are usually signed as open in daylight only. Often it can still be photographed from outside.',
     notes: 'A foreground for wide-field and Milky Way photos. From OpenStreetMap, not checked by visit.' }));
+}
+// Places to stay under dark skies (Bortle 3 or darker), from Overture Maps open data (built into data/stays-uk.json). Shown only under their own Type.
+let stays = [];
+const ST_TYPE = { h: 'Hotel', i: 'Inn', b: 'B&B or guest house', l: 'Holiday let', c: 'Holiday cottage', o: 'Lodge', k: 'Cabin', s: 'Hostel', x: 'Place to stay' };
+async function loadStays() {
+  let doc = window.EMBEDDED_STAYS;
+  if (!doc) try { doc = await fetch('data/stays-uk.json').then(r => r.ok ? r.json() : null); } catch { doc = null; }
+  stays = (doc?.sites || []).map(([id, name, lat, lon, kind, url]) => ({ id: 'st-' + id, name, lat, lon, type: ST_TYPE[kind] || 'Place to stay', owner: '',
+    access: 'guests', source: 'Stays', status: 'candidate', url,
+    accessNote: 'For guests only, so book first. Ask the owner whether outside lights can be switched off and whether there is open ground with a clear view of the sky.',
+    notes: 'Listed only because the sky here is dark (Bortle 3 or darker). It has not been checked as stargazer-friendly. From Overture Maps open data, so details may be out of date.' }));
 }
 async function loadNnr(force) {
   const cached = store.get('ds.nnr', { at: 0, sites: [] });
@@ -479,7 +491,7 @@ function filtered() {
   const mb = +$('fBortle').value;
   const st = $('fStatus').value, dr = view ? 0 : +$('fDrive').value, night = $('fNight').checked, q = PC.test($('fSearch').value) ? '' : $('fSearch').value.trim().toLowerCase();
   if (ty === 'fav') return allSites().filter(s => isFav(s.id)); // favourites ignore the other filters
-  return allSites().filter(s => (!view || view.contains([s.lat, s.lon])) && (!ty || (ty === 'local' ? !s.source : s.source === ty)) && (!mb || !siteBortle(s) || siteBortle(s) <= mb) && (!st || s.status === st) && (!dr || driveMins(s) <= dr) &&
+  return allSites().filter(s => (!view || view.contains([s.lat, s.lon])) && (ty ? (ty === 'local' ? !s.source : s.source === ty) : s.source !== 'Stays') && (!mb || !siteBortle(s) || siteBortle(s) <= mb) && (!st || s.status === st) && (!dr || driveMins(s) <= dr) &&
     (!q || (s.name + ' ' + (s.owner || '') + ' ' + (s.type || '')).toLowerCase().includes(q)) &&
     (!night || s.access !== 'closed'));
 }
@@ -505,7 +517,7 @@ async function render() {
   $('tabCount').textContent = rows.length ? `(${rows.length})` : '';
   // Tonight's pick: the top of the list (best weather band, then darkest sky, then shortest drive), if it is at least "patchy".
   const top = rows.find(r => r.sc?.score != null && r.s.status !== 'rejected'), pk = $('pick');
-  pk.hidden = !top || $('fType').value === 'fav';
+  pk.hidden = !top || $('fType').value === 'fav' || $('fType').value === 'Stays';
   if (top) pk.innerHTML = top.sc.score >= 35
     ? `Tonight's pick: <button type="button" data-pick="${esc(top.s.id)}">${esc(top.s.name)} · ${top.sc.score}/100 · ${siteBortle(top.s) ? 'Bortle ' + esc(siteBortle(top.s)) + ' · ' : ''}about ${fmtDrive(driveMins(top.s))}</button>`
     : 'Tonight\'s pick: none of the sites shown looks good tonight.';
@@ -877,6 +889,7 @@ async function start() {
   loadWild().then(() => { render(); route(); refreshSoon(); });
   loadNt().then(() => { render(); route(); refreshSoon(); });
   loadHeritage().then(() => { render(); route(); refreshSoon(); });
+  loadStays().then(() => { render(); route(); refreshSoon(); });
   setInterval(() => { headerLine(); refreshScores(); }, 30 * 6e4);
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     // When a new version installs, reload once so the page runs it without a manual refresh.
