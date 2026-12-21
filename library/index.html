@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Astro Library</title>
+<meta name="theme-color" content="#0b1020">
+<meta name="description" content="A personal library for astrophotos, filed against every object in the major deep-sky catalogues.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1020'/%3E%3Cellipse cx='32' cy='32' rx='24' ry='9' fill='none' stroke='%23f2c14e' stroke-width='4' transform='rotate(-30 32 32)'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%23f2c14e'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="#">
+    <h1>Astro Library</h1>
+  </a>
+  <p id="stats">Loading catalogues</p>
+  <div class="tools">
+    <button id="btnMine" type="button">My images</button>
+    <button id="btnBackup" type="button">Back up</button>
+    <label class="btn" for="fRestore">Restore<input id="fRestore" type="file" accept=".json,application/json" hidden></label>
+    <button id="btnRed" type="button" aria-pressed="false">Red light</button>
+  </div>
+</header>
+
+<nav id="cats" aria-label="Catalogues"></nav>
+
+<main id="browse">
+  <div class="bar">
+    <label class="grow">Search <input id="fSearch" type="search" placeholder="M31, NGC 7000, Sh2-155, Horsehead" autocomplete="off"></label>
+    <label>Type <select id="fType"></select></label>
+    <label>Constellation <select id="fConst"></select></label>
+    <label>Show
+      <select id="fShow">
+        <option value="">All objects</option>
+        <option value="done">Imaged</option>
+        <option value="todo">Not imaged yet</option>
+      </select>
+    </label>
+    <label>From the UK
+      <select id="fUK">
+        <option value="">Any</option>
+        <option value="20">Gets above 20°</option>
+        <option value="35">Gets above 35°</option>
+      </select>
+    </label>
+    <label>Sort
+      <select id="fSort">
+        <option value="num">Catalogue number</option>
+        <option value="mag">Brightest first</option>
+        <option value="size">Largest first</option>
+        <option value="recent">Recently imaged</option>
+      </select>
+    </label>
+  </div>
+  <p id="count"></p>
+  <ul id="grid"></ul>
+  <p class="more"><button id="btnMore" type="button" hidden>Show more</button></p>
+</main>
+
+<section id="mine" hidden>
+  <div class="head"><h2>My images</h2><p id="mineMeta"></p></div>
+  <ul id="mineGrid" class="grid"></ul>
+  <p id="mineEmpty" hidden>No images yet. Open any object and add your shots to it.</p>
+</section>
+
+<section id="detail" hidden></section>
+
+<div id="viewer" hidden role="dialog" aria-modal="true" aria-label="Image viewer">
+  <div class="vtop">
+    <span id="vTitle"></span>
+    <button id="vClose" type="button">Close</button>
+  </div>
+  <div class="vstage"><button id="vPrev" type="button" aria-label="Previous image">‹</button><img id="vImg" alt=""><button id="vNext" type="button" aria-label="Next image">›</button></div>
+  <div id="vInfo"></div>
+</div>
+
+<div id="dialog" hidden role="dialog" aria-modal="true">
+  <form id="dForm">
+    <h2 id="dTitle">Image details</h2>
+    <div id="dBody"></div>
+    <div class="dbtns">
+      <button type="button" id="dCancel">Cancel</button>
+      <button type="submit" class="primary" id="dOk">Save</button>
+    </div>
+  </form>
+</div>
+
+<footer><span><a href="https://www.darksites.co.uk/">Dark Sites</a> · Catalogue data from Stellarium's deep-sky catalogue. Reference pictures: DSS2 colour via CDS hips2fits. Your images stay on this device.</span> <span id="storage"></span></footer>
+
+<script src="app.js"></script>
+</body>
+</html>

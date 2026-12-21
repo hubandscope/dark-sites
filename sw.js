@@ -1,5 +1,5 @@
 // Offline cache: app shell and libraries cache-first, sites.json network-first.
-const CACHE = 'dark-sites-v11';
+const CACHE = 'dark-sites-v12';
 const SHELL = ['./', './index.html', './style.css', './app.js', './skygrid.js', './sites.json', './manifest.webmanifest', './icon.svg',
   'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css',
   'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js',
@@ -9,6 +9,8 @@ self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Prom
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
+  // Astro Library (/library/) and its survey pictures are left to the browser.
+  if (u.pathname.includes('/library/') || /alasky|cds\.unistra/.test(u.host)) return;
   // Forecasts are cached by the app itself in localStorage; let them go straight to the network.
   if (/open-meteo|cloudflareinsights|7timer|docs\.google|googleusercontent|postcodes\.io|nominatim|services[\w-]*\.arcgis\.com/.test(u.host)) return;
   const tile = /server\.arcgisonline\.com|tile\.openstreetmap\.org/.test(u.host);
