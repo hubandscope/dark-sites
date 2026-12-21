@@ -1,4 +1,4 @@
-const BUILD = '2026-12-21 10:05'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-21 10:15'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -790,7 +790,10 @@ async function start() {
   const esri = (svc, extra = {}) => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${svc}/MapServer/tile/{z}/{y}/{x}`,
     { maxZoom: 16, attribution: 'Tiles © Esri, HERE, Garmin, © OpenStreetMap contributors', ...extra });
   const dark = L.layerGroup([esri('Canvas/World_Dark_Gray_Base'), esri('Canvas/World_Dark_Gray_Reference', { pane: 'overlayPane' })]).addTo(map);
-  L.control.layers({ Dark: dark, Streets: esri('World_Street_Map', { maxZoom: 18 }), Satellite: esri('World_Imagery', { maxZoom: 18 }) }).addTo(map);
+  const bases = { Dark: dark, Streets: esri('World_Street_Map', { maxZoom: 18 }), Satellite: esri('World_Imagery', { maxZoom: 18 }) };
+  // Paths: the standard OpenStreetMap map, which draws footpaths and bridleways (zoom in). Web only, as OSM needs a referrer.
+  if (location.protocol !== 'file:') bases.Paths = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' });
+  L.control.layers(bases).addTo(map);
   map.on('moveend', () => { if ($('fDrive').value === 'map') { render(); refreshSoon(); } loadOsm(); });
   map.on('click', e => {
     if (adding === 'site') { setMode(false); openEditor({}, e.latlng); }
