@@ -26,11 +26,13 @@ button[aria-pressed=true]{background:var(--accent);color:#000}
 select,input,textarea{min-height:44px;padding:8px 10px;width:100%}
 
 header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:12px 16px;border-bottom:1px solid var(--line)}
-#tonight{margin:0;color:var(--mute);flex:1 1 220px}
-#weather{margin:0;color:var(--ink);font-size:13px;flex:1 1 260px}
-#pick{margin:0;font-size:13px;flex:1 1 100%}
+.info{flex:1 1 320px;display:grid;gap:2px}
+#tonight{margin:0;color:var(--mute);font-size:14px}
+#weather{margin:0;color:var(--ink);font-size:13px}
+#pick{margin:0;font-size:13px}
 #pick button{min-height:0;padding:2px 8px;font-size:13px;font-weight:600;color:var(--accent);border-color:var(--accent);background:none;text-align:left}
-.tools{display:flex;gap:8px;flex-wrap:wrap}
+.tools{display:flex;gap:6px;flex-wrap:wrap}
+.tools button{min-height:32px;padding:0 10px;font-size:13px;border-radius:8px}
 
 main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,380px);min-height:0}
 #mapWrap{position:relative;min-height:50vh}
@@ -80,7 +82,13 @@ fieldset{border:1px solid var(--line);border-radius:10px;font-size:14px;color:va
 .compass input{width:20px;min-height:20px}
 .actions{display:flex;gap:8px;justify-content:flex-end}
 
-footer{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;padding:8px 16px;border-top:1px solid var(--line);font-size:13px;color:var(--mute)}
+footer{display:flex;flex-wrap:wrap;gap:2px 16px;align-items:center;padding:4px 16px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+#credits{flex:1 1 auto}
+#credits summary{cursor:pointer;width:max-content;margin-left:auto}
+#credits[open]{flex:1 1 100%}
+#credits[open] summary{margin-left:0}
+#credits p{margin:4px 0}
+#credits button{min-height:32px;font-size:12px;padding:0 10px}
 
 .pin{width:22px;height:22px;border-radius:50%;border:2px solid #000;box-shadow:0 0 0 2px var(--ink)}
 /* Split disks: left half is tonight's score, right half is the sky's Bortle class in the usual Bortle colours. */
@@ -100,12 +108,11 @@ body.red .b1{--bc:#1a0000}body.red .b2{--bc:#2e0000}body.red .b3{--bc:#440000}bo
   body{height:100dvh}
   header{padding:8px 12px;gap:2px 10px}
   h1{font-size:20px;flex:1}
-  #tonight,#weather,#pick{flex:1 1 100%;font-size:12px;line-height:1.35}
+  .info{flex:1 1 100%;order:2}
+  #tonight,#weather,#pick{font-size:12px;line-height:1.35}
   #pick button{font-size:12px}
   .tools{gap:6px;order:1}
-  #tonight,#weather,#pick{order:2}
   .leaflet-control-attribution{font-size:10px}
-  .tools button{min-height:36px;padding:0 10px;font-size:14px}
   body:not(.tab-filters) #btnAdd,body:not(.tab-filters) #btnHome{display:none}
   main{display:block;position:relative}
   #mapWrap{position:absolute;inset:0;min-height:0}
@@ -115,7 +122,7 @@ body.red .b1{--bc:#1a0000}body.red .b2{--bc:#2e0000}body.red .b3{--bc:#440000}bo
   body.tab-list .filters,body.tab-list .legend{display:none}
   body.tab-filters #list,body.tab-filters #empty,body.tab-filters #osmNote{display:none}
   footer{display:none}
-  body.tab-filters footer{display:flex;max-height:22dvh;overflow:auto;font-size:11px;padding:6px 12px}
+  body.tab-filters footer{display:flex;max-height:30dvh;overflow:auto;font-size:11px;padding:4px 12px}
   #tabs{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line);background:var(--panel)}
   #tabs button{border:0;border-radius:0;min-height:52px;background:none;color:var(--mute);font-weight:600}
   #tabs button[aria-pressed=true]{color:var(--accent);background:none;box-shadow:inset 0 3px 0 var(--accent)}
