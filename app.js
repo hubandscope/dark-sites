@@ -1,4 +1,4 @@
-const BUILD = '2026-12-20 18:40'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-21 09:25'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -771,4 +771,13 @@ async function start() {
   $('build').textContent = 'Version ' + BUILD + (location.protocol === 'file:' ? ' (PC copy)' : '');
 }
 start();
+}
+
+// ---------- visitor stats ----------
+// Cloudflare Web Analytics (no cookies), only on the public site, never on the PC copy.
+if (location.hostname === 'www.darksites.co.uk') {
+  const cf = document.createElement('script');
+  cf.type = 'module'; cf.src = 'https://static.cloudflareinsights.com/beacon.min.js';
+  cf.dataset.cfBeacon = JSON.stringify({ token: '430b7cea71a14f7983180b3d1e43dc6f' });
+  document.head.append(cf);
 }
