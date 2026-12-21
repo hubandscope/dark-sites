@@ -1,4 +1,4 @@
-const BUILD = '2026-12-21 10:30'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-21 10:50'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -443,18 +443,22 @@ function filtered() {
 }
 
 const scores = {};
+const LIST_STEP = 200, PIN_MAX = 400;
+let listMax = LIST_STEP;
 async function render() {
   const sites = filtered();
-  for (const id in markers) if (!sites.find(s => s.id === id)) { markers[id].remove(); delete markers[id]; }
   $('empty').hidden = allSites().length > 0;
   const rows = sites.map(s => ({ s, sc: scores[s.id] }))
     // Weather first (in bands of 10, as nearby sites share the forecast), then darker sky, then shorter drive.
     .sort((a, b) => Math.round((b.sc?.score ?? -10) / 10) - Math.round((a.sc?.score ?? -10) / 10) || (b.s.sqm || 0) - (a.s.sqm || 0) || driveMins(a.s) - driveMins(b.s));
-  $('list').innerHTML = rows.map(({ s, sc }) => `<li><button type="button" data-id="${esc(s.id)}">
+  // A long list is slow to draw, so show the best LIST_STEP rows at a time.
+  if (rows.length <= LIST_STEP) listMax = LIST_STEP;
+  $('list').innerHTML = rows.slice(0, listMax).map(({ s, sc }) => `<li><button type="button" data-id="${esc(s.id)}">
       <span class="score b${siteBortle(s) || 0}" style="--sc:${colour(sc?.score)}" title="Left: tonight ${sc?.score ?? 'no forecast'}. Right: sky Bortle ${siteBortle(s) || 'unknown'}">${sc?.score ?? '–'}</span>
       <span class="sname">${isFav(s.id) ? '<span class="star" aria-label="Favourite">★</span> ' : ''}${esc(s.name)}</span>
       <span class="smeta">${esc(STATUS[s.status] || 'Candidate')} · about ${fmtDrive(driveMins(s))} · ${siteBortle(s) ? 'Bortle ' + esc(siteBortle(s)) : 'Bortle ?'} · ${esc((s.type || 'My site').replace(/ \(.*\)/, ''))} · ${esc(ACCESS[s.access] || 'Access unknown')}</span>
-    </button>${favBtn(s)}<a class="dlink" href="#site-${encodeURIComponent(s.id)}" aria-label="Details for ${esc(s.name)}">Details</a></li>`).join('') ||
+    </button>${favBtn(s)}<a class="dlink" href="#site-${encodeURIComponent(s.id)}" aria-label="Details for ${esc(s.name)}">Details</a></li>`).join('') +
+    (rows.length > listMax ? `<li class="nomatch">Showing the best ${listMax} of ${rows.length} sites. <button type="button" id="listMore">Show ${Math.min(LIST_STEP, rows.length - listMax)} more</button></li>` : '') ||
     (allSites().length ? `<li class="nomatch">${$('fType').value === 'fav' ? 'No favourites yet. Tap ☆ next to a site to add it.' : 'No sites match these filters. Try another Type, a longer drive, or Darkness set to Bortle 6 or Any.'}</li>` : '');
   $('tabCount').textContent = rows.length ? `(${rows.length})` : '';
   // Tonight's pick: the top of the list (best weather band, then darkest sky, then shortest drive), if it is at least "patchy".
@@ -463,15 +467,25 @@ async function render() {
   if (top) pk.innerHTML = top.sc.score >= 35
     ? `Tonight's pick: <button type="button" data-pick="${esc(top.s.id)}">${esc(top.s.name)} · ${top.sc.score}/100 · ${siteBortle(top.s) ? 'Bortle ' + esc(siteBortle(top.s)) + ' · ' : ''}about ${fmtDrive(driveMins(top.s))}</button>`
     : 'Tonight\'s pick: none of the sites shown looks good tonight.';
-  for (const { s, sc } of rows) {
+  // Pins: only for sites inside the map view, and at most PIN_MAX of them (best first), so a wide view stays quick.
+  const box = map.getBounds().pad(0.1), pins = [];
+  for (const r of rows) { if (box.contains([r.s.lat, r.s.lon])) { pins.push(r); if (pins.length >= PIN_MAX) break; } }
+  const keep = new Set(pins.map(r => r.s.id));
+  for (const id in markers) if (!keep.has(id)) { markers[id].remove(); delete markers[id]; }
+  const inView = pins.length < PIN_MAX ? pins.length : rows.reduce((n, r) => n + box.contains([r.s.lat, r.s.lon]), 0);
+  $('pinNote').hidden = inView <= PIN_MAX;
+  $('pinNote').textContent = `Showing the best ${PIN_MAX} of ${inView} sites here. Zoom in to see more.`;
+  for (const { s, sc } of pins) {
+    const look = (siteBortle(s) || 0) + colour(sc?.score), old = markers[s.id];
+    if (old && old._look === look) continue;
     const icon = L.divIcon({ className: '', html: `<div class="pin b${siteBortle(s) || 0}" style="--sc:${colour(sc?.score)}"></div>`, iconSize: [22, 22] });
-    if (markers[s.id]) markers[s.id].setLatLng([s.lat, s.lon]).setIcon(icon);
-    else markers[s.id] = L.marker([s.lat, s.lon], { icon, title: s.name }).addTo(map)
+    if (old) { old.setIcon(icon); old._look = look; }
+    else (markers[s.id] = L.marker([s.lat, s.lon], { icon, title: s.name }).addTo(map)
       .bindPopup(() => `<b>${esc(s.name)}</b><br>${scores[s.id]?.score ?? '–'} tonight · about ${fmtDrive(driveMins(s))}<br>
         <span class="key b${siteBortle(s) || 0}"><i></i></span> ${siteBortle(s) ? `Bortle ${siteBortle(s)}${siteSqm(s) ? ` (SQM ${(+siteSqm(s)).toFixed(1)})` : ''}` : 'Bortle unknown'}${s.type ? ' · ' + esc(s.type.replace(/ \(.*\)/, '')) : ''}<br>
         <span class="pwx">${popupWx(s)}</span>
         <span class="pbtns">${favBtn(s, 'pbtn pfav')}<a class="pbtn" href="#site-${encodeURIComponent(s.id)}">Details ›</a><a class="pbtn" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Directions</a></span>`)
-      .on('popupopen', e => { if (!fcFresh(s)) fetchForecasts([s]).then(() => e.popup.isOpen() && e.popup.update()); });
+      .on('popupopen', e => { if (!fcFresh(s)) fetchForecasts([s]).then(() => e.popup.isOpen() && e.popup.update()); }))._look = look;
   }
 }
 // Weather for a site's popup: tonight's dark hours at that spot.
@@ -761,6 +775,7 @@ function setCentre(ll, label) {
   render(); refreshSoon(); loadOsm();
 }
 $('btnBackHome').addEventListener('click', () => setCentre(null));
+$('list').addEventListener('click', e => { if (e.target.id === 'listMore') { listMax += LIST_STEP; render(); } });
 $('pick').addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (b) zoomTo(b.dataset.pick); });
 // Tapping a site in the list zooms the map to it and opens its popup (the popup links to the details page).
 $('list').addEventListener('click', e => { const b = e.target.closest('button[data-id]'); if (b) zoomTo(b.dataset.id); });
@@ -801,7 +816,7 @@ async function start() {
   // Paths: the standard OpenStreetMap map, which draws footpaths and bridleways (zoom in). Web only, as OSM needs a referrer.
   if (location.protocol !== 'file:') bases.Paths = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' });
   L.control.layers(bases).addTo(map);
-  map.on('moveend', () => { if ($('fDrive').value === 'map') { render(); refreshSoon(); } loadOsm(); });
+  map.on('moveend', () => { render(); if ($('fDrive').value === 'map') refreshSoon(); loadOsm(); });
   map.on('click', e => {
     if (adding === 'site') { setMode(false); openEditor({}, e.latlng); }
     else if (adding === 'home') { setMode(false); home = { lat: e.latlng.lat, lon: e.latlng.lng }; store.set('ds.home', home); store.set('ds.homeMoved', true); placeHome(); headerLine(); setCentre(null); }

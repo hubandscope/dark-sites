@@ -171,3 +171,6 @@ body.red .score{text-shadow:none}
 .pwx-t{font-size:12px;color:#333}
 .legend .bkey{display:grid;gap:4px}
 .legend .keys{display:flex;flex-wrap:wrap;gap:4px 8px}
+
+#pinNote{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);z-index:500;margin:0;padding:4px 12px;border-radius:14px;background:#000c;color:#fff;font-size:12px;white-space:nowrap;pointer-events:none}
+#list li.nomatch button{display:inline-block;width:auto;min-height:36px;padding:4px 12px;margin-left:6px;color:var(--accent);border-color:var(--accent)}
