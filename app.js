@@ -1,4 +1,4 @@
-const BUILD = '2026-12-22 01:05'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-22 01:15'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -538,7 +538,7 @@ async function render() {
       .bindPopup(() => `<b>${esc(s.name)}</b><br>${scores[s.id]?.score ?? '–'} tonight · about ${fmtDrive(driveMins(s))}<br>
         <span class="key b${siteBortle(s) || 0}"><i></i></span> ${siteBortle(s) ? `Bortle ${siteBortle(s)}${siteSqm(s) ? ` (SQM ${(+siteSqm(s)).toFixed(1)})` : ''}` : 'Bortle unknown'}${s.type ? ' · ' + esc(s.type.replace(/ \(.*\)/, '')) : ''}<br>
         <span class="pwx">${popupWx(s)}</span>
-        <span class="pbtns">${favBtn(s, 'pbtn pfav')}<a class="pbtn" href="#site-${encodeURIComponent(s.id)}">Details ›</a><a class="pbtn" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Directions</a><a class="pbtn pwide" href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${s.lat},${s.lon}" target="_blank" rel="noopener" title="Open Google Street View here to see the landscape">Street View</a></span>`, { minWidth: 250 })
+        <span class="pbtns">${favBtn(s, 'pbtn pfav')}<a class="pbtn" href="#site-${encodeURIComponent(s.id)}">Details ›</a><a class="pbtn" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Directions</a><a class="pbtn" href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${s.lat},${s.lon}" target="_blank" rel="noopener" title="Open Google Street View here to see the landscape">Street View</a><a class="pbtn" href="https://www.geograph.org.uk/near/${s.lat},${s.lon}" target="_blank" rel="noopener" title="Photos taken on the ground near here, from Geograph">Photos</a></span>`, { minWidth: 250 })
       .on('popupopen', e => { if (!fcFresh(s)) fetchForecasts([s]).then(() => e.popup.isOpen() && e.popup.update()); }))._look = look;
   }
 }
@@ -623,6 +623,7 @@ function showDetail(s) {
       <a class="primary" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Directions</a>
       <a href="https://maps.apple.com/?daddr=${s.lat},${s.lon}" target="_blank" rel="noopener">Apple Maps</a>
       <a href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${s.lat},${s.lon}" target="_blank" rel="noopener" title="Open Google Street View here to see the landscape">Street View</a>
+      <a href="https://www.geograph.org.uk/near/${s.lat},${s.lon}" target="_blank" rel="noopener" title="Photos taken on the ground near here, from Geograph">Photos nearby</a>
       <a href="https://www.google.com/maps/search/campsites/@${s.lat},${s.lon},12z" target="_blank" rel="noopener">Campsites nearby</a>
       <a href="${staysUrl(s)}" target="_blank" rel="noopener">Airbnb stays nearby</a>
     </div>
