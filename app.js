@@ -1,4 +1,4 @@
-const BUILD = '2026-12-22 01:15'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-22 01:30'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -35,7 +35,7 @@ const favBtn = (s, cls = 'fav') => `<button type="button" class="${cls}" data-fa
 let baseKey = '', baseSites = [];
 const CAMP_WORDS = new Set(['the', 'and', 'camp', 'camping', 'campsite', 'campground', 'caravan', 'caravans', 'caravanning', 'park', 'club', 'site', 'touring', 'holiday', 'holidays', 'glamping', 'motorhome', 'certificated', 'pitches', 'leisure']);
 const allSites = () => {
-  const key = [curated.length, dsd.length, nnr.length, nt.length, heritage.length, stays.length, wild.length, ovc.length, osm.size].join('|');
+  const key = [curated.length, dsd.length, nnr.length, nt.length, heritage.length, resv.length, stays.length, wild.length, ovc.length, osm.size].join('|');
   if (key !== baseKey || baseSites.src !== curated) {
     const grid = new Map(), cell = (la, lo) => Math.round(la * 100) + ':' + Math.round(lo * 100);
     const taken = p => { const r = Math.round(p.lat * 100), c = Math.round(p.lon * 100);
@@ -46,7 +46,7 @@ const allSites = () => {
     // Campsites from two sources often sit a little apart (office vs field), so also match them by name within ~2 km.
     const campKey = n => (n.toLowerCase().replace(/[^a-z ]/g, ' ').split(' ').filter(w => w.length > 2 && !CAMP_WORDS.has(w))[0] || '');
     const camps = new Map();
-    for (const list of [dsd, nnr, nt, heritage, wild, ovc, [...osm.values()]]) {
+    for (const list of [dsd, nnr, nt, heritage, resv, wild, ovc, [...osm.values()]]) {
       const add = list.filter(x => !byId.has(x.id) && !taken(x) &&
         // National Trust land already hand-picked (its car park pin can be a mile from the middle of the land)
         !(x.source === 'National Trust' && curated.some(c => /National Trust/.test((c.owner || '') + (c.type || '')) && Math.abs(c.lat - x.lat) < 0.02 && Math.abs(c.lon - x.lon) < 0.03)) &&
@@ -228,6 +228,17 @@ async function loadStays() {
     access: 'guests', source: 'Stays', status: 'candidate', url,
     accessNote: 'For guests only, so book first. Ask the owner whether outside lights can be switched off and whether there is open ground with a clear view of the sky.',
     notes: 'Listed only because the sky here is dark (Bortle 3 or darker). It has not been checked as stargazer-friendly. From Overture Maps open data, so details may be out of date.' }));
+}
+// Named reservoirs (wide open water, low horizons), pinned on a car park beside them where the map data has one (built into data/reservoirs-uk.json).
+let resv = [];
+async function loadResv() {
+  let doc = window.EMBEDDED_RESV;
+  if (!doc) try { doc = await fetch('data/reservoirs-uk.json').then(r => r.ok ? r.json() : null); } catch { doc = null; }
+  resv = (doc?.sites || []).map(([id, name, lat, lon, park, parkName]) => ({ id: 'rv-' + id, name, lat, lon, type: 'Reservoir', owner: '',
+    access: 'unknown', source: 'Reservoirs', status: 'candidate',
+    parking: park ? (parkName ? `${parkName} (pin is here)` : 'Car park beside the water (pin is here)') : 'No car park in the map data. The pin is the middle of the water, so look for a lay-by or shore road.',
+    accessNote: 'Water company car parks often have barriers locked at dusk, and some are for anglers or sailing club members only. Check the signs before relying on it at night.',
+    notes: 'Open water gives a low, clear horizon, but expect dew and mist on still nights. From OpenStreetMap data, not checked by visit.' }));
 }
 async function loadNnr(force) {
   const cached = store.get('ds.nnr', { at: 0, sites: [] });
@@ -892,6 +903,7 @@ async function start() {
   loadNt().then(() => { render(); route(); refreshSoon(); });
   loadHeritage().then(() => { render(); route(); refreshSoon(); });
   loadStays().then(() => { render(); route(); refreshSoon(); });
+  loadResv().then(() => { render(); route(); refreshSoon(); });
   setInterval(() => { headerLine(); refreshScores(); }, 30 * 6e4);
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     // When a new version installs, reload once so the page runs it without a manual refresh.
