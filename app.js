@@ -1,4 +1,4 @@
-const BUILD = '2026-12-22 18:00'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-22 18:10'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -525,7 +525,7 @@ function filtered() {
   const st = $('fStatus').value, dr = view ? 0 : +$('fDrive').value, night = $('fNight').checked, q = PC.test($('fSearch').value) ? '' : $('fSearch').value.trim().toLowerCase();
   if (ty === 'fav') return allSites().filter(s => isFav(s.id)); // favourites ignore the other filters
   // A name search under "All sites" also looks through hotels and stays, and if nothing matches in the map view (or drive time) it looks everywhere.
-  const pick = (view, dr) => allSites().filter(s => (!view || view.contains([s.lat, s.lon])) && (ty ? (ty === 'local' ? !s.source : s.source === ty) : q.length >= 3 || (s.source !== 'Stays' && s.source !== 'Hotels')) && (!mb || !siteBortle(s) || siteBortle(s) <= mb) && (!st || s.status === st) && (!dr || driveMins(s) <= dr) &&
+  const pick = (view, dr) => allSites().filter(s => (!view || view.contains([s.lat, s.lon])) && (ty ? (ty === 'local' ? !s.source : s.source === ty) : q.length >= 3 || s.source !== 'Stays') && (!mb || !siteBortle(s) || siteBortle(s) <= mb) && (!st || s.status === st) && (!dr || driveMins(s) <= dr) &&
     (!q || (s.name + ' ' + (s.owner || '') + ' ' + (s.type || '')).toLowerCase().includes(q)) &&
     (!night || s.access !== 'closed'));
   const got = pick(view, dr);
@@ -552,7 +552,7 @@ async function render() {
     (allSites().length ? `<li class="nomatch">${$('fType').value === 'fav' ? 'No favourites yet. Tap ☆ next to a site to add it.' : 'No sites match these filters. Try another Type, a longer drive, or Darkness set to Bortle 6 or Any.'}</li>` : '');
   $('tabCount').textContent = rows.length ? `(${rows.length})` : '';
   // Tonight's pick: the top of the list (best weather band, then darkest sky, then shortest drive), if it is at least "patchy".
-  const top = rows.find(r => r.sc?.score != null && r.s.status !== 'rejected'), pk = $('pick');
+  const top = rows.find(r => r.sc?.score != null && r.s.status !== 'rejected' && r.s.source !== 'Hotels' && r.s.source !== 'Stays'), pk = $('pick');
   pk.hidden = !top || $('fType').value === 'fav' || $('fType').value === 'Stays' || $('fType').value === 'Hotels';
   if (top) pk.innerHTML = top.sc.score >= 35
     ? `Tonight's pick: <button type="button" data-pick="${esc(top.s.id)}">${esc(top.s.name)} · ${top.sc.score}/100 · ${siteBortle(top.s) ? 'Bortle ' + esc(siteBortle(top.s)) + ' · ' : ''}about ${fmtDrive(driveMins(top.s))}</button>`
