@@ -1,4 +1,4 @@
-const BUILD = '2026-12-22 18:35'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-22 18:50'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -35,7 +35,7 @@ const favBtn = (s, cls = 'fav') => `<button type="button" class="${cls}" data-fa
 let baseKey = '', baseSites = [];
 const CAMP_WORDS = new Set(['the', 'and', 'camp', 'camping', 'campsite', 'campground', 'caravan', 'caravans', 'caravanning', 'park', 'club', 'site', 'touring', 'holiday', 'holidays', 'glamping', 'motorhome', 'certificated', 'pitches', 'leisure']);
 const allSites = () => {
-  const key = [curated.length, dsd.length, nnr.length, nt.length, heritage.length, cparks.length, resv.length, stays.length, hotels.length, airf.length, wild.length, ovc.length, osm.size].join('|');
+  const key = [curated.length, dsd.length, nnr.length, nt.length, heritage.length, cparks.length, resv.length, stays.length, hotels.length, airf.length, oldAirf.length, wild.length, ovc.length, osm.size].join('|');
   if (key !== baseKey || baseSites.src !== curated) {
     const grid = new Map(), cell = (la, lo) => Math.round(la * 100) + ':' + Math.round(lo * 100);
     const taken = p => { const r = Math.round(p.lat * 100), c = Math.round(p.lon * 100);
@@ -57,6 +57,7 @@ const allSites = () => {
     }
     for (const x of hotels) if (!byId.has(x.id)) byId.set(x.id, x);
     for (const x of airf) if (!byId.has(x.id)) byId.set(x.id, x);
+    for (const x of oldAirf) if (!byId.has(x.id) && !airf.some(o => Math.abs(o.lat - x.lat) < 0.012 && Math.abs(o.lon - x.lon) < 0.02)) byId.set(x.id, x);
     for (const x of stays) if (!byId.has(x.id)) byId.set(x.id, x); // stays have their own Type, so they neither hide nor are hidden by nearby sites
     baseSites = [...byId.values()]; baseSites.src = curated; baseKey = key;
   }
@@ -406,6 +407,28 @@ async function loadWild() {
       notes: 'From OpenStreetMap, not checked by visit. Often a long walk from the nearest road, so the drive time is only to the general area.' });
   }
   wild = got; tilePut('wild:v1', { at: Date.now(), sites: got });
+}
+// Disused and abandoned airfields (mostly wartime) for the whole UK from OpenStreetMap: one request, kept for 30 days.
+let oldAirf = [];
+async function loadOldAirf() {
+  const saved = await tileGet('oldairf:v1');
+  if (saved && Date.now() - saved.at < 30 * 864e5) { oldAirf = saved.sites; return; }
+  const q = '[out:json][timeout:60];area["ISO3166-1"="GB"][admin_level=2]->.uk;(nwr["disused:aeroway"="aerodrome"]["name"](area.uk);nwr["abandoned:aeroway"="aerodrome"]["name"](area.uk);nwr["was:aeroway"="aerodrome"]["name"](area.uk);nwr["aeroway"="aerodrome"]["disused"="yes"]["name"](area.uk);nwr["aeroway"="aerodrome"]["abandoned"="yes"]["name"](area.uk);nwr["historic"="aerodrome"]["name"](area.uk););out center tags;';
+  let j = null;
+  for (const ep of [...OVERPASS]) {
+    try { const r = await fetch(ep, { method: 'POST', body: 'data=' + encodeURIComponent(q), signal: AbortSignal.timeout(60000) }); if (r.ok) j = JSON.parse(await r.text()); } catch { /* try the next one */ }
+    if (j) break;
+  }
+  if (!j) { if (saved) oldAirf = saved.sites; return; }
+  const got = [];
+  for (const e of j.elements || []) {
+    const t = e.tags || {}, lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon;
+    if (lat == null || !t.name || got.some(o => Math.abs(o.lat - lat) < 0.012 && Math.abs(o.lon - lon) < 0.02)) continue;
+    got.push({ id: 'oaf-' + e.type[0] + e.id, name: t.name, lat, lon, type: 'Disused airfield', owner: '', access: 'permit', source: 'Airfields', status: 'candidate', url: t.website || (t.wikipedia ? 'https://en.wikipedia.org/wiki/' + encodeURIComponent(t.wikipedia.replace(/^en:/, '').replace(/ /g, '_')) : ''),
+      accessNote: 'Old airfields are nearly always private now: farmland, industrial estates, solar farms or motorsport venues. Ask the owner first, and keep to public roads and footpaths otherwise.',
+      notes: 'A disused or abandoned airfield, so usually flat with wide horizons and sometimes old hard standing. From OpenStreetMap, not checked by visit, and the pin is the middle of the site.' });
+  }
+  oldAirf = got; tilePut('oldairf:v1', { at: Date.now(), sites: got });
 }
 // Where wild camping is generally allowed: Scotland (access code) and parts of Dartmoor (National Park map). Rough outlines, so the wording stays cautious.
 function wildRule(s) {
@@ -938,6 +961,7 @@ async function start() {
   loadOsm();
   loadCamps().then(() => { render(); route(); refreshSoon(); });
   loadWild().then(() => { render(); route(); refreshSoon(); });
+  loadOldAirf().then(() => { render(); route(); refreshSoon(); });
   loadNt().then(() => { render(); route(); refreshSoon(); });
   loadHeritage().then(() => { render(); route(); refreshSoon(); });
   loadStays().then(() => { render(); route(); refreshSoon(); });
