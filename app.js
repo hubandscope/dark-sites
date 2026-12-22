@@ -1,4 +1,4 @@
-const BUILD = '2026-12-22 18:10'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-22 18:35'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -35,7 +35,7 @@ const favBtn = (s, cls = 'fav') => `<button type="button" class="${cls}" data-fa
 let baseKey = '', baseSites = [];
 const CAMP_WORDS = new Set(['the', 'and', 'camp', 'camping', 'campsite', 'campground', 'caravan', 'caravans', 'caravanning', 'park', 'club', 'site', 'touring', 'holiday', 'holidays', 'glamping', 'motorhome', 'certificated', 'pitches', 'leisure']);
 const allSites = () => {
-  const key = [curated.length, dsd.length, nnr.length, nt.length, heritage.length, cparks.length, resv.length, stays.length, hotels.length, wild.length, ovc.length, osm.size].join('|');
+  const key = [curated.length, dsd.length, nnr.length, nt.length, heritage.length, cparks.length, resv.length, stays.length, hotels.length, airf.length, wild.length, ovc.length, osm.size].join('|');
   if (key !== baseKey || baseSites.src !== curated) {
     const grid = new Map(), cell = (la, lo) => Math.round(la * 100) + ':' + Math.round(lo * 100);
     const taken = p => { const r = Math.round(p.lat * 100), c = Math.round(p.lon * 100);
@@ -56,6 +56,7 @@ const allSites = () => {
       for (const x of add) put(x); // a source's own entries are not deduped against each other
     }
     for (const x of hotels) if (!byId.has(x.id)) byId.set(x.id, x);
+    for (const x of airf) if (!byId.has(x.id)) byId.set(x.id, x);
     for (const x of stays) if (!byId.has(x.id)) byId.set(x.id, x); // stays have their own Type, so they neither hide nor are hidden by nearby sites
     baseSites = [...byId.values()]; baseSites.src = curated; baseKey = key;
   }
@@ -261,6 +262,18 @@ async function loadCparks() {
     parking: park ? (parkName ? `${parkName} (pin is here)` : 'Car park in or beside the park (pin is here)') : 'No car park in the map data. The pin is the middle of the park.',
     accessNote: 'Many country park car parks have gates or barriers locked at dusk, and some charge. Check the signs or the council website before relying on it at night.',
     notes: 'From OpenStreetMap data, not checked by visit.' }));
+}
+// Airfields and motorsport circuits: flat, open, hard standing, but nearly all private, so "ask first" (built into data/airfields-uk.json). Shown only under their own Type.
+let airf = [];
+const AF_TYPE = { a: 'Airfield', d: 'Disused airfield', c: 'Motorsport circuit' };
+async function loadAirf() {
+  let doc = window.EMBEDDED_AIRF;
+  if (!doc) try { doc = await fetch('data/airfields-uk.json').then(r => r.ok ? r.json() : null); } catch { doc = null; }
+  airf = (doc?.sites || []).map(([id, name, lat, lon, kind]) => ({ id: 'af-' + id, name, lat, lon, type: AF_TYPE[kind] || 'Airfield', owner: '',
+    access: 'permit', source: 'Airfields', status: 'candidate',
+    accessNote: kind === 'c' ? 'Private venue, usually gated. Ask the circuit or club before visiting, and never go onto the track.'
+      : 'Private land, and often a working farm strip, flying club or business. Ask the owner or club first. Never go onto a runway, and expect lights and security at active airfields.',
+    notes: 'Flat ground and wide horizons, but you need permission to be here. From open map data, not checked by visit, and the pin is the middle of the site.' }));
 }
 async function loadNnr(force) {
   const cached = store.get('ds.nnr', { at: 0, sites: [] });
@@ -525,7 +538,7 @@ function filtered() {
   const st = $('fStatus').value, dr = view ? 0 : +$('fDrive').value, night = $('fNight').checked, q = PC.test($('fSearch').value) ? '' : $('fSearch').value.trim().toLowerCase();
   if (ty === 'fav') return allSites().filter(s => isFav(s.id)); // favourites ignore the other filters
   // A name search under "All sites" also looks through hotels and stays, and if nothing matches in the map view (or drive time) it looks everywhere.
-  const pick = (view, dr) => allSites().filter(s => (!view || view.contains([s.lat, s.lon])) && (ty ? (ty === 'local' ? !s.source : s.source === ty) : q.length >= 3 || s.source !== 'Stays') && (!mb || !siteBortle(s) || siteBortle(s) <= mb) && (!st || s.status === st) && (!dr || driveMins(s) <= dr) &&
+  const pick = (view, dr) => allSites().filter(s => (!view || view.contains([s.lat, s.lon])) && (ty ? (ty === 'local' ? !s.source : s.source === ty) : q.length >= 3 || (s.source !== 'Stays' && s.source !== 'Airfields')) && (!mb || !siteBortle(s) || siteBortle(s) <= mb) && (!st || s.status === st) && (!dr || driveMins(s) <= dr) &&
     (!q || (s.name + ' ' + (s.owner || '') + ' ' + (s.type || '')).toLowerCase().includes(q)) &&
     (!night || s.access !== 'closed'));
   const got = pick(view, dr);
@@ -552,8 +565,8 @@ async function render() {
     (allSites().length ? `<li class="nomatch">${$('fType').value === 'fav' ? 'No favourites yet. Tap ☆ next to a site to add it.' : 'No sites match these filters. Try another Type, a longer drive, or Darkness set to Bortle 6 or Any.'}</li>` : '');
   $('tabCount').textContent = rows.length ? `(${rows.length})` : '';
   // Tonight's pick: the top of the list (best weather band, then darkest sky, then shortest drive), if it is at least "patchy".
-  const top = rows.find(r => r.sc?.score != null && r.s.status !== 'rejected' && r.s.source !== 'Hotels' && r.s.source !== 'Stays'), pk = $('pick');
-  pk.hidden = !top || $('fType').value === 'fav' || $('fType').value === 'Stays' || $('fType').value === 'Hotels';
+  const top = rows.find(r => r.sc?.score != null && r.s.status !== 'rejected' && r.s.source !== 'Hotels' && r.s.source !== 'Stays' && r.s.source !== 'Airfields'), pk = $('pick');
+  pk.hidden = !top || $('fType').value === 'fav' || $('fType').value === 'Stays' || ['Hotels', 'Airfields'].includes($('fType').value);
   if (top) pk.innerHTML = top.sc.score >= 35
     ? `Tonight's pick: <button type="button" data-pick="${esc(top.s.id)}">${esc(top.s.name)} · ${top.sc.score}/100 · ${siteBortle(top.s) ? 'Bortle ' + esc(siteBortle(top.s)) + ' · ' : ''}about ${fmtDrive(driveMins(top.s))}</button>`
     : 'Tonight\'s pick: none of the sites shown looks good tonight.';
@@ -930,6 +943,7 @@ async function start() {
   loadStays().then(() => { render(); route(); refreshSoon(); });
   loadHotels().then(() => { render(); route(); refreshSoon(); });
   loadResv().then(() => { render(); route(); refreshSoon(); });
+  loadAirf().then(() => { render(); route(); refreshSoon(); });
   loadCparks().then(() => { render(); route(); refreshSoon(); });
   setInterval(() => { headerLine(); refreshScores(); }, 30 * 6e4);
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
