@@ -152,7 +152,8 @@ body.red .score{text-shadow:none}
 
 .dlink{display:grid;place-items:center;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--accent);font-weight:600;font-size:14px;text-decoration:none;white-space:nowrap}
 .dlink:hover,.dlink:focus-visible{border-color:var(--accent)}
-.pbtns{display:flex;gap:6px;margin-top:6px}
+.pbtns{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.leaflet-popup-content a.pbtn{white-space:nowrap}
 .leaflet-popup-content a.pbtn{flex:1;text-align:center;padding:6px 10px;border-radius:8px;background:#1a56c4;color:#fff;font-weight:600;text-decoration:none}
 .leaflet-popup-content a.pbtn+a.pbtn{background:#e8ecf8;color:#1a56c4}
 #list li.nomatch{display:block;padding:12px;color:var(--mute);border:1px dashed var(--line);border-radius:10px}
