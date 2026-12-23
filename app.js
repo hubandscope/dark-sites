@@ -1,4 +1,4 @@
-const BUILD = '2026-12-23 01:45'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-23 01:55'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -693,7 +693,8 @@ async function nightPhotos(s) {
   box.innerHTML = '<p class="note">Looking for night photos nearby…</p>';
   let r;
   try { let km = 5, ph = await nightSearch(s, 5); if (ph.length < 4) { km = 20; ph = await nightSearch(s, 20); }
-    ph.sort((a, b) => b.wide - a.wide); r = { km, photos: ph.slice(0, 8) }; nightCache.set(s.id, r);
+    const rank = x => (/night|starry|milky way|star trail|aurora|northern lights|moonlight|after dark/i.test(x.title) ? 4 : /dusk|dawn|twilight|nightfall|moonrise/i.test(x.title) ? 2 : 0) + x.wide; // true night shots first, then twilight, then sunsets
+    ph.sort((a, b) => rank(b) - rank(a)); r = { km, photos: ph.slice(0, 8) }; nightCache.set(s.id, r);
   } catch { r = { photos: [], failed: true }; }
   draw(r);
 }
