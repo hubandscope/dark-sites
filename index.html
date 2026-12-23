@@ -124,6 +124,18 @@
   <div id="dBody"></div>
 </section>
 
+<dialog id="welcome" aria-labelledby="wTitle">
+  <div class="wel">
+    <h2 id="wTitle">Where do you observe from?</h2>
+    <p>Dark Sites shows the darkest places around you and tonight's weather for each one. Pick a starting point. It is kept on this device only.</p>
+    <button type="button" id="wLocate" class="primary">Use my location</button>
+    <form id="wForm"><input id="wPlace" type="search" placeholder="Town or postcode" autocomplete="off" aria-label="Town or postcode"><button type="submit">Go</button></form>
+    <button type="button" id="wMap">Pick on the map</button>
+    <p id="wMsg" class="note" role="status"></p>
+    <button type="button" id="wSkip" class="quiet">Just browse for now</button>
+  </div>
+</dialog>
+
 <dialog id="editor">
   <form id="editForm">
     <h2 id="eTitle">Add site</h2>

@@ -184,7 +184,7 @@ body.red .score{text-shadow:none}
 .legend .bkey{display:grid;gap:4px}
 .legend .keys{display:flex;flex-wrap:wrap;gap:4px 8px}
 
-#pinNote{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);z-index:500;margin:0;padding:4px 12px;border-radius:14px;background:#000c;color:#fff;font-size:12px;white-space:nowrap;pointer-events:none}
+#pinNote{position:absolute;left:50%;top:10px;transform:translateX(-50%);z-index:500;margin:0;padding:5px 14px;border-radius:14px;background:#000d;color:#fff;border:1px solid var(--accent);font-size:13px;text-align:center;max-width:calc(100% - 130px);pointer-events:none}
 #list li.nomatch button{display:inline-block;width:auto;min-height:36px;padding:4px 12px;margin-left:6px;color:var(--accent);border-color:var(--accent)}
 
 /* Compact list rows, so more sites fit on screen. */
@@ -216,3 +216,14 @@ body.red .score{text-shadow:none}
 .night .nrow img{display:block;width:200px;height:130px;object-fit:cover;border-radius:8px;border:1px solid var(--line);background:var(--panel)}
 .night .nrow span{display:block;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body.red .night img{filter:grayscale(1) brightness(.6) sepia(1) hue-rotate(-50deg) saturate(4)}
+
+/* Opening box */
+#welcome{width:min(420px,94vw)}
+.wel{display:grid;gap:10px;padding:20px}
+.wel h2{margin:0;font-size:20px}
+.wel p{margin:0}
+.wel button,.wel input{font-size:16px;padding:10px 12px}
+.wel .primary{background:var(--accent);color:#000;border-color:var(--accent);font-weight:700}
+.wel form{display:flex;gap:8px}
+.wel form input{flex:1;min-width:0}
+.wel .quiet{background:none;border:none;color:var(--mute);text-decoration:underline;padding:4px}

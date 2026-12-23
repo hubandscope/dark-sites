@@ -1,4 +1,4 @@
-const BUILD = '2026-12-23 15:50'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-23 16:10'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -606,13 +606,24 @@ async function render() {
     ? `Tonight's pick: <button type="button" data-pick="${esc(top.s.id)}">${esc(top.s.name)} · ${top.sc.score}/100 · ${siteBortle(top.s) ? 'Bortle ' + esc(siteBortle(top.s)) + ' · ' : ''}about ${fmtDrive(driveMins(top.s))}</button>`
     : 'Tonight\'s pick: none of the sites shown looks good tonight.';
   // Pins: only for sites inside the map view, and at most PIN_MAX of them (best first), so a wide view stays quick.
-  const box = map.getBounds().pad(0.1), pins = [];
-  for (const r of rows) { if (box.contains([r.s.lat, r.s.lon])) { pins.push(r); if (pins.length >= PIN_MAX) break; } }
+  const box = map.getBounds().pad(0.1), inBox = rows.filter(r => box.contains([r.s.lat, r.s.lon]));
+  let pins = inBox;
+  if (inBox.length > PIN_MAX) {
+    // Too many to draw: spread the pins across the view (best site in each square of a 24 x 16 grid first, then the next best) so a wide view isn't one clump near home.
+    const w = box.getEast() - box.getWest(), h = box.getNorth() - box.getSouth(), cells = new Map();
+    for (const r of inBox) { const k = Math.min(23, Math.floor((r.s.lon - box.getWest()) / w * 24)) + 24 * Math.min(15, Math.floor((r.s.lat - box.getSouth()) / h * 16)); (cells.get(k) || cells.set(k, []).get(k)).push(r); }
+    pins = [];
+    for (let depth = 0; pins.length < PIN_MAX; depth++) { let any = false;
+      for (const list of cells.values()) if (list[depth]) { any = true; pins.push(list[depth]); if (pins.length >= PIN_MAX) break; }
+      if (!any) break; }
+  }
   const keep = new Set(pins.map(r => r.s.id));
   for (const id in markers) if (!keep.has(id)) { markers[id].remove(); delete markers[id]; }
-  const inView = pins.length < PIN_MAX ? pins.length : rows.reduce((n, r) => n + box.contains([r.s.lat, r.s.lon]), 0);
-  $('pinNote').hidden = inView <= PIN_MAX;
-  $('pinNote').textContent = `Showing the best ${PIN_MAX} of ${inView} sites here. Zoom in to see more.`;
+  const inView = inBox.length;
+  const far = map.getZoom() < 9 && wantOsm(); // local parks and open ground only load from zoom 9
+  $('pinNote').hidden = inView <= PIN_MAX && !far;
+  $('pinNote').textContent = inView > PIN_MAX ? `Zoomed out: showing ${PIN_MAX} of the ${inView} sites here, the best in each area. Zoom in or search for a place to see them all.`
+    : 'Zoomed out: local parks and open ground appear when you zoom in.';
   for (const { s, sc } of pins) {
     const look = (siteBortle(s) || 0) + colour(sc?.score), old = markers[s.id];
     if (old && old._look === look) continue;
@@ -892,7 +903,40 @@ function setMode(m) {
   $('mapHint').textContent = m === 'home' ? 'Tap the map where home is.' : "Tap the map where the site's car park is.";
 }
 $('btnAdd').addEventListener('click', () => setMode(adding === 'site' ? false : 'site'));
-$('btnHome').addEventListener('click', () => setMode(adding === 'home' ? false : 'home'));
+function setHomeAt(lat, lon) {
+  home = { lat, lon }; store.set('ds.home', home); store.set('ds.homeMoved', true);
+  placeHome(); headerLine(); setCentre(null); map.setView([lat, lon], Math.max(map.getZoom(), 10));
+}
+// Opening box: on a first visit (and from "Set home") ask where to start, so the map opens on the visitor's own area. The answer stays on this device.
+function openWelcome(first) {
+  $('wTitle').textContent = first ? 'Where do you observe from?' : 'Set your home point';
+  $('wSkip').textContent = first ? 'Just browse for now' : 'Cancel';
+  $('wMsg').textContent = ''; $('wPlace').value = '';
+  $('welcome').showModal();
+}
+const closeWelcome = () => { store.set('ds.welcomed', true); $('welcome').close(); };
+$('btnHome').addEventListener('click', () => adding === 'home' ? setMode(false) : openWelcome(false));
+$('wSkip').addEventListener('click', closeWelcome);
+$('welcome').addEventListener('close', () => store.set('ds.welcomed', true));
+$('wMap').addEventListener('click', () => { closeWelcome(); setMode('home'); });
+$('wLocate').addEventListener('click', () => {
+  if (!navigator.geolocation) { $('wMsg').textContent = "This browser can't share its location. Type a town or postcode instead."; return; }
+  $('wMsg').textContent = 'Finding you…';
+  navigator.geolocation.getCurrentPosition(pos => { closeWelcome(); setHomeAt(+pos.coords.latitude.toFixed(3), +pos.coords.longitude.toFixed(3)); },
+    () => { $('wMsg').textContent = "Couldn't get your location. Type a town or postcode, or pick on the map."; }, { timeout: 12000, maximumAge: 6e5 });
+});
+$('wForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const q = $('wPlace').value.trim(); if (q.length < 2) return;
+  $('wMsg').textContent = 'Looking…';
+  const get = u => fetch(u).then(r => r.ok ? r.json() : null).catch(() => null), api = 'https://api.postcodes.io', m = q.match(PC);
+  let hit = null;
+  if (m) { const j = await get(m[2] ? `${api}/postcodes/${encodeURIComponent(m[1] + m[2])}` : `${api}/outcodes/${encodeURIComponent(m[1])}`); if (j?.result?.latitude != null) hit = { lat: j.result.latitude, lon: j.result.longitude }; }
+  if (!hit) { const j = await get(`${api}/places?q=${encodeURIComponent(q)}&limit=10`); const t = (j?.result || []).find(x => /City|Town|Village|Hamlet|Suburban|Settlement/i.test(x.local_type || '') && x.name_1.toLowerCase() === q.toLowerCase()) ; if (t) hit = { lat: t.latitude, lon: t.longitude }; }
+  if (!hit) { const j = await get(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&countrycodes=gb,ie,fr,es&format=jsonv2&limit=5`); const t = (j || []).sort((a, b) => b.importance - a.importance)[0]; if (t) hit = { lat: +t.lat, lon: +t.lon }; }
+  if (!hit) { $('wMsg').textContent = `Couldn't find "${q}". Check the spelling or try a nearby town.`; return; }
+  closeWelcome(); setHomeAt(+hit.lat.toFixed(3), +hit.lon.toFixed(3));
+});
 $('btnRed').addEventListener('click', () => {
   const on = document.body.classList.toggle('red');
   $('btnRed').setAttribute('aria-pressed', on); store.set('ds.red', on);
@@ -1036,6 +1080,7 @@ async function start() {
   loadOsm();
   loadCamps().then(() => { render(); route(); refreshSoon(); });
   loadCountriesInView();
+  if (location.protocol !== 'file:' && !store.get('ds.welcomed', false) && !store.get('ds.homeMoved', false) && !/^#site-/.test(location.hash)) openWelcome(true);
   loadWild().then(() => { render(); route(); refreshSoon(); });
   loadNt().then(() => { render(); route(); refreshSoon(); });
   loadHeritage().then(() => { render(); route(); refreshSoon(); });
