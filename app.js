@@ -1,4 +1,4 @@
-const BUILD = '2026-12-23 01:35'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-23 01:45'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -670,7 +670,7 @@ async function nightSearch(s, km) {
   const j = await fetch('https://commons.wikimedia.org/w/api.php?' + p, { signal: AbortSignal.timeout(15000) }).then(r => r.json());
   return Object.values(j.query?.pages || {}).sort((a, b) => a.index - b.index).map(x => { const i = x.imageinfo?.[0] || {};
     return { title: x.title.replace(/^File:/, '').replace(/\.[a-z]+$/i, '').replace(/ - geograph\.org\.uk - \d+$/, '').replace(/_/g, ' '), thumb: i.thumburl, page: i.descriptionurl, wide: (i.width || 0) >= (i.height || 1) }; })
-    .filter(x => x.thumb && /^https:\/\/upload\.wikimedia\.org\//.test(x.thumb) && /^https:\/\/commons\.wikimedia\.org\//.test(x.page || '') && NIGHT_OK.test(x.title) && !NIGHT_BAD.test(x.title));
+    .filter(x => x.thumb && /^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(x.thumb) && /^https:\/\/commons\.wikimedia\.org\//.test(x.page || '') && NIGHT_OK.test(x.title) && !NIGHT_BAD.test(x.title));
 }
 async function nightPhotos(s) {
   const box = $('dNight'); if (!box) return;
