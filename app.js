@@ -1,4 +1,4 @@
-const BUILD = '2026-12-23 16:10'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-23 16:40'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -632,9 +632,10 @@ async function render() {
     else (markers[s.id] = L.marker([s.lat, s.lon], { icon, title: s.name }).addTo(map)
       .bindPopup(() => `<b>${esc(s.name)}</b><br>${scores[s.id]?.score ?? '–'} tonight · about ${fmtDrive(driveMins(s))}<br>
         <span class="key b${siteBortle(s) || 0}"><i></i></span> ${siteBortle(s) ? `Bortle ${siteBortle(s)}${siteSqm(s) ? ` (SQM ${(+siteSqm(s)).toFixed(1)})` : ''}` : 'Bortle unknown'}${s.type ? ' · ' + esc(s.type.replace(/ \(.*\)/, '')) : ''}<br>
+        ${elevText(s) ? `Elevation ${elevText(s)}<br>` : ''}
         <span class="pwx">${popupWx(s)}</span>
         <span class="pbtns">${favBtn(s, 'pbtn pfav')}<a class="pbtn" href="#site-${encodeURIComponent(s.id)}">Details ›</a><a class="pbtn" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Directions</a><a class="pbtn" href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${s.lat},${s.lon}" target="_blank" rel="noopener" title="Open Google Street View here to see the landscape">Street View</a>${geographHere(s) ? `<a class="pbtn" href="https://www.geograph.org.uk/near/${s.lat},${s.lon}" target="_blank" rel="noopener" title="Photos taken on the ground near here, from Geograph">Photos</a>` : ''}<a class="pbtn pwide3" href="https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lon}" target="_blank" rel="noopener">Open in Google Maps</a></span>`, { minWidth: 250 })
-      .on('popupopen', e => { if (!fcFresh(s)) fetchForecasts([s]).then(() => e.popup.isOpen() && e.popup.update()); }))._look = look;
+      .on('popupopen', e => { if (!fcFresh(s)) fetchForecasts([s]).then(() => e.popup.isOpen() && e.popup.update()); loadElev(s).then(got => got && e.popup.isOpen() && e.popup.update()); }))._look = look;
   }
 }
 // Weather for a site's popup: tonight's dark hours at that spot.
@@ -705,6 +706,19 @@ const geographHere = s => s.lat > 49.8 && s.lat < 61 && s.lon > -10.8 && s.lon <
 // Airbnb search over a box about 8 km around the site (Airbnb has no open listings data, so this is a search link).
 const staysUrl = s => { const dl = 0.07, dn = 0.11;
   return `https://www.airbnb.co.uk/s/homes?search_by_map=true&ne_lat=${(s.lat + dl).toFixed(3)}&ne_lng=${(s.lon + dn).toFixed(3)}&sw_lat=${(s.lat - dl).toFixed(3)}&sw_lng=${(s.lon - dn).toFixed(3)}&zoom=12`; };
+// Height above sea level for a site, looked up from Open-Meteo's elevation service (90 m terrain model) the first time its callout or page opens, then kept on this device.
+const elevSeen = store.get('ds.elev', {}), elevBusy = new Map();
+const elevKey = s => s.lat.toFixed(4) + ',' + s.lon.toFixed(4);
+const elevText = s => { const m = elevSeen[elevKey(s)]; return m == null ? '' : `${Math.round(m)} m (${Math.round(m * 3.281)} ft)`; };
+function loadElev(s) {
+  const k = elevKey(s);
+  if (elevSeen[k] != null) return Promise.resolve(false);
+  if (!elevBusy.has(k)) elevBusy.set(k, fetch(`https://api.open-meteo.com/v1/elevation?latitude=${s.lat.toFixed(4)}&longitude=${s.lon.toFixed(4)}`, { signal: AbortSignal.timeout(10000) })
+    .then(r => r.ok ? r.json() : null).then(j => { const m = j?.elevation?.[0]; if (typeof m !== 'number') return false;
+      elevSeen[k] = m; const keys = Object.keys(elevSeen); if (keys.length > 800) for (const old of keys.slice(0, 200)) delete elevSeen[old]; store.set('ds.elev', elevSeen); return true; })
+    .catch(() => false).finally(() => elevBusy.delete(k)));
+  return elevBusy.get(k);
+}
 // Waypoints as a GPX 1.1 file, which Garmin units and most navigation apps import. Names are cut to 30 characters in <name> for older units; the full name is in <desc>.
 const xmlEsc = t => String(t ?? '').replace(/[<>&'"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
 function saveGpx(sites, title) {
@@ -792,6 +806,7 @@ function showDetail(s) {
       ${wildRule(s) ? `<dt>Wild camping</dt><dd>${wildRule(s)}</dd>` : ''}
       ${s.notes ? `<dt>Notes</dt><dd>${esc(s.notes)}</dd>` : ''}
       <dt>Location</dt><dd>${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}${s.postcode ? ' · ' + esc(s.postcode) : ''}</dd>
+      ${elevText(s) ? `<dt>Elevation</dt><dd>${elevText(s)} above sea level</dd>` : ''}
       <dt>Drive</dt><dd>About ${fmtDrive(driveMins(s))} from ${centre ? 'the search point' : 'home'}${s.driveMin && !centre && !store.get('ds.homeMoved', false) ? '' : ' (estimate)'}</dd>
     </dl>
     <div class="links">
@@ -804,6 +819,7 @@ function showDetail(s) {
       <button type="button" id="dCopy">Copy link to this page</button>
     </div>`;
   nightPhotos(s);
+  if (!elevText(s)) loadElev(s).then(got => got && detailSite() === s && showDetail(s));
   $('dEdit').addEventListener('click', () => openEditor(s));
   $('dGpx').addEventListener('click', () => saveGpx([s], s.name));
   $('dCoords').addEventListener('click', async () => {
