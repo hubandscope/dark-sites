@@ -1,6 +1,6 @@
 // Offline cache: app shell and libraries cache-first, sites.json network-first.
-const CACHE = 'dark-sites-v29';
-const SHELL = ['./', './index.html', './style.css', './app.js', './skygrid.js', './sites.json', './manifest.webmanifest', './icon.svg',
+const CACHE = 'dark-sites-v30';
+const SHELL = ['./', './index.html', './style.css', './app.js', './skygrid.js', './skygrid-eu.js', './sites.json', './manifest.webmanifest', './icon.svg',
   'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css',
   'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js',
   'https://cdn.jsdelivr.net/npm/suncalc@1.9.0/suncalc.js'];

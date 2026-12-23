@@ -1,4 +1,4 @@
-const BUILD = '2026-12-23 01:55'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-23 14:30'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -200,12 +200,13 @@ let nnr = store.get('ds.nnr', { at: 0, sites: [] }).sites;
 // UK campsites from Overture Maps open data (built into data/campsites-uk.json; the PC copy has it embedded).
 let ovc = [];
 const OV_TYPE = { c: 'Campsite', r: 'Caravan park', h: 'Holiday park', g: 'Glamping' };
+const campRow = ([id, name, lat, lon, kind, url]) => ({ id: 'ov-' + id, name, lat, lon, type: OV_TYPE[kind] || 'Campsite', owner: '',
+    access: 'open', accessNote: 'Open overnight if you book a pitch. Ask about site lighting and late arrivals.',
+    notes: 'From Overture Maps open data. Pin may be the office or entrance rather than the pitches.', status: 'candidate', source: 'Campsites', url });
 async function loadCamps() {
   let doc = window.EMBEDDED_CAMPS;
   if (!doc) try { doc = await fetch('data/campsites-uk.json').then(r => r.ok ? r.json() : null); } catch { doc = null; }
-  ovc = (doc?.sites || []).map(([id, name, lat, lon, kind, url]) => ({ id: 'ov-' + id, name, lat, lon, type: OV_TYPE[kind] || 'Campsite', owner: '',
-    access: 'open', accessNote: 'Open overnight if you book a pitch. Ask about site lighting and late arrivals.',
-    notes: 'From Overture Maps open data. Pin may be the office or entrance rather than the pitches.', status: 'candidate', source: 'Campsites', url }));
+  ovc = ovc.concat((doc?.sites || []).map(campRow)); // concat: a country file may have arrived first
 }
 // Stone circles, ruins and castles as foregrounds for wide-field photos, from OpenStreetMap (built into data/heritage-uk.json).
 let heritage = [];
@@ -223,34 +224,37 @@ async function loadHeritage() {
 // Places to stay under dark skies (Bortle 3 or darker), from Overture Maps open data (built into data/stays-uk.json). Shown only under their own Type.
 let stays = [];
 const ST_TYPE = { h: 'Hotel', i: 'Inn', b: 'B&B or guest house', l: 'Holiday let', c: 'Holiday cottage', o: 'Lodge', k: 'Cabin', s: 'Hostel', x: 'Place to stay' };
+const stayRow = ([id, name, lat, lon, kind, url]) => ({ id: 'st-' + id, name, lat, lon, type: ST_TYPE[kind] || 'Place to stay', owner: '',
+    access: 'guests', source: 'Stays', status: 'candidate', url,
+    accessNote: 'For guests only, so book first. Ask the owner whether outside lights can be switched off and whether there is open ground with a clear view of the sky.',
+    notes: 'Listed only because the sky here is dark (Bortle 3 or darker). It has not been checked as stargazer-friendly. From Overture Maps open data, so details may be out of date.' });
 async function loadStays() {
   let doc = window.EMBEDDED_STAYS;
   if (!doc) try { doc = await fetch('data/stays-uk.json').then(r => r.ok ? r.json() : null); } catch { doc = null; }
-  stays = (doc?.sites || []).map(([id, name, lat, lon, kind, url]) => ({ id: 'st-' + id, name, lat, lon, type: ST_TYPE[kind] || 'Place to stay', owner: '',
-    access: 'guests', source: 'Stays', status: 'candidate', url,
-    accessNote: 'For guests only, so book first. Ask the owner whether outside lights can be switched off and whether there is open ground with a clear view of the sky.',
-    notes: 'Listed only because the sky here is dark (Bortle 3 or darker). It has not been checked as stargazer-friendly. From Overture Maps open data, so details may be out of date.' }));
+  stays = stays.concat((doc?.sites || []).map(stayRow)); // concat: a country file may have arrived first
 }
 // Named reservoirs (wide open water, low horizons), pinned on a car park beside them where the map data has one (built into data/reservoirs-uk.json).
 let resv = [];
-async function loadResv() {
-  let doc = window.EMBEDDED_RESV;
-  if (!doc) try { doc = await fetch('data/reservoirs-uk.json').then(r => r.ok ? r.json() : null); } catch { doc = null; }
-  resv = (doc?.sites || []).map(([id, name, lat, lon, park, parkName]) => ({ id: 'rv-' + id, name, lat, lon, type: 'Reservoir', owner: '',
+const resvRow = ([id, name, lat, lon, park, parkName]) => ({ id: 'rv-' + id, name, lat, lon, type: 'Reservoir', owner: '',
     access: 'unknown', source: 'Reservoirs', status: 'candidate',
     parking: park ? (parkName ? `${parkName} (pin is here)` : 'Car park beside the water (pin is here)') : 'No car park in the map data. The pin is the middle of the water, so look for a lay-by or shore road.',
     accessNote: 'Water company car parks often have barriers locked at dusk, and some are for anglers or sailing club members only. Check the signs before relying on it at night.',
-    notes: 'Open water gives a low, clear horizon, but expect dew and mist on still nights. From OpenStreetMap data, not checked by visit.' }));
+    notes: 'Open water gives a low, clear horizon, but expect dew and mist on still nights. From OpenStreetMap data, not checked by visit.' });
+async function loadResv() {
+  let doc = window.EMBEDDED_RESV;
+  if (!doc) try { doc = await fetch('data/reservoirs-uk.json').then(r => r.ok ? r.json() : null); } catch { doc = null; }
+  resv = resv.concat((doc?.sites || []).map(resvRow)); // concat: a country file may have arrived first
 }
 // Darksite Hotels: hotels under Bortle 6 or darker that stand apart from other premises, so likely have their own grounds (built into data/hotels-uk.json). Shown only under their own Type.
 let hotels = [];
+const hotelRow = ([id, name, lat, lon, url]) => ({ id: 'ho-' + id, name, lat, lon, type: 'Hotel', owner: '',
+    access: 'guests', source: 'Hotels', status: 'candidate', url,
+    accessNote: 'For guests only, so book first. Ask the hotel whether you can set up in the grounds after dark and whether outside lights can be switched off.',
+    notes: 'Listed because the sky here is Bortle 6 or darker and the hotel stands apart from other buildings, so it probably has its own grounds. That is worked out from open map data and not checked by visit. From Overture Maps open data, so details may be out of date.' });
 async function loadHotels() {
   let doc = window.EMBEDDED_HOTELS;
   if (!doc) try { doc = await fetch('data/hotels-uk.json').then(r => r.ok ? r.json() : null); } catch { doc = null; }
-  hotels = (doc?.sites || []).map(([id, name, lat, lon, url]) => ({ id: 'ho-' + id, name, lat, lon, type: 'Hotel', owner: '',
-    access: 'guests', source: 'Hotels', status: 'candidate', url,
-    accessNote: 'For guests only, so book first. Ask the hotel whether you can set up in the grounds after dark and whether outside lights can be switched off.',
-    notes: 'Listed because the sky here is Bortle 6 or darker and the hotel stands apart from other buildings, so it probably has its own grounds. That is worked out from open map data and not checked by visit. From Overture Maps open data, so details may be out of date.' }));
+  hotels = hotels.concat((doc?.sites || []).map(hotelRow)); // concat: a country file may have arrived first
 }
 // Country parks, pinned on a car park in or beside the park where the map data has one (built into data/countryparks-uk.json).
 let cparks = [];
@@ -266,15 +270,16 @@ async function loadCparks() {
 // Airfields and motorsport circuits: flat, open, hard standing, but nearly all private, so "ask first" (built into data/airfields-uk.json). Shown only under their own Type.
 let airf = [];
 const AF_TYPE = { a: 'Airfield', d: 'Disused airfield', c: 'Motorsport circuit' };
-async function loadAirf() {
-  let doc = window.EMBEDDED_AIRF;
-  if (!doc) try { doc = await fetch('data/airfields-uk.json').then(r => r.ok ? r.json() : null); } catch { doc = null; }
-  airf = (doc?.sites || []).map(([id, name, lat, lon, kind, url]) => ({ id: 'af-' + id, name, lat, lon, type: AF_TYPE[kind] || 'Airfield', owner: '',
+const airfRow = ([id, name, lat, lon, kind, url]) => ({ id: 'af-' + id, name, lat, lon, type: AF_TYPE[kind] || 'Airfield', owner: '',
     access: 'permit', source: 'Airfields', status: 'candidate', url: url || '',
     accessNote: kind === 'c' ? 'Private venue, usually gated. Ask the circuit or club before visiting, and never go onto the track.'
       : kind === 'd' ? 'Old airfields are nearly always private now: farmland, industrial estates, solar farms or motorsport venues. Ask the owner first, and keep to public roads and footpaths otherwise.'
       : 'Private land, and often a working farm strip, flying club or business. Ask the owner or club first. Never go onto a runway, and expect lights and security at active airfields.',
-    notes: 'Flat ground and wide horizons, but you need permission to be here. From open map data, not checked by visit, and the pin is the middle of the site.' }));
+    notes: 'Flat ground and wide horizons, but you need permission to be here. From open map data, not checked by visit, and the pin is the middle of the site.' });
+async function loadAirf() {
+  let doc = window.EMBEDDED_AIRF;
+  if (!doc) try { doc = await fetch('data/airfields-uk.json').then(r => r.ok ? r.json() : null); } catch { doc = null; }
+  airf = airf.concat((doc?.sites || []).map(airfRow)); // concat: a country file may have arrived first
 }
 async function loadNnr(force) {
   const cached = store.get('ds.nnr', { at: 0, sites: [] });
@@ -310,10 +315,10 @@ async function loadNnr(force) {
   } catch { /* offline: keep cached copy */ }
 }
 // ---------- sky darkness for any point (Lorenz 2025 atlas grid, see skygrid.js) ----------
-let skyData = null;
+const skyGrids = []; // the UK grid first, then the wider one for Ireland, France and Spain
 function loadSky() {
-  return new Promise(res => {
-    const g = window.UK_SKY; if (!g) return res();
+  const one = g => new Promise(res => {
+    if (!g) return res();
     const img = new Image();
     img.onload = () => {
       try {
@@ -321,7 +326,8 @@ function loadSky() {
         const x = c.getContext('2d'); x.drawImage(img, 0, 0);
         const d = x.getImageData(0, 0, g.cols, g.rows).data, v = new Uint8Array(g.cols * g.rows);
         for (let i = 0; i < v.length; i++) v[i] = d[i * 4];
-        skyData = v;
+        skyGrids.push({ g, v }); skyGrids.sort((a, b) => (a.g === window.UK_SKY ? 0 : 1) - (b.g === window.UK_SKY ? 0 : 1));
+        if (g !== window.UK_SKY) { baseKey = ''; try { render(); } catch { /* not drawn yet */ } } // a grid that arrives late: redraw with its estimates
       } catch { /* canvas blocked: no estimates */ }
       res();
     };
@@ -329,15 +335,43 @@ function loadSky() {
     setTimeout(res, 4000); // never hold the app up waiting for the darkness grid
     img.src = g.png;
   });
+  return Promise.all([one(window.UK_SKY), one(window.EU_SKY)]);
+}
+// Ireland, France and Spain: each country's campsites, stays, hotels, reservoirs and airfields are one file (data/eu/<cc>.json),
+// fetched the first time the map looks at that country. The outlines are rough (about 15 km generous) and only decide when to load.
+const EU_OUTLINE = {"es":[[[4.36,39.7],[3.78,39.84],[3.73,40.15],[4.31,40.15],[4.47,39.92],[4.36,39.7]],[[3.22,39.2],[2.32,39.41],[2.22,39.63],[2.72,39.99],[3.19,40.12],[3.59,39.82],[3.22,39.2]],[[-8.94,42.4],[-9.38,42.95],[-9.27,43.29],[-7.69,43.91],[-7.06,43.71],[-5.84,43.79],[-4.51,43.57],[-1.78,43.56],[-0.54,42.95],[0.51,42.84],[0.78,42.99],[2.04,42.52],[3.24,42.58],[3.46,42.28],[3.23,41.74],[2.14,41.15],[1.1,40.92],[0.97,40.59],[0.15,39.91],[-0.18,39.44],[0.34,38.71],[-0.39,38.23],[-0.64,37.51],[-1.55,37.27],[-2.14,36.6],[-4.34,36.57],[-5.63,35.88],[-6.14,36.08],[-6.59,36.84],[-6.94,37.05],[-7.5,37.06],[-7.64,37.51],[-7.26,38.13],[-7.49,38.47],[-7.18,38.98],[-7.68,39.7],[-7.11,39.87],[-7.07,41.07],[-6.47,41.51],[-6.8,41.81],[-8.16,41.66],[-8.36,41.95],[-8.91,41.79],[-8.94,42.4]],[[1.17,39.09],[1.72,39.19],[1.7,38.57],[1.3,38.57],[1.08,38.87],[1.17,39.09]]],"ie":[[[-10.45,51.69],[-10.47,52.3],[-10.05,52.43],[-10.04,52.66],[-9.53,53.09],[-10.22,53.34],[-10.25,53.61],[-10.05,53.76],[-10.42,53.99],[-10.16,54.36],[-8.76,54.42],[-8.9,54.75],[-8.32,55.29],[-7.31,55.52],[-6.86,55.34],[-6.86,55.13],[-7.81,54.41],[-7.38,54.28],[-6.99,54.56],[-6.05,54.14],[-5.88,52.91],[-6.22,52.14],[-9.74,51.32],[-10.45,51.69]]],"fr":[[[8.43,42.29],[8.6,42.65],[9.18,42.88],[9.28,43.14],[9.59,43.06],[9.7,42.13],[9.28,41.26],[8.69,41.5],[8.43,42.29]],[[-4.71,48.21],[-4.91,48.49],[-4.56,48.77],[-3.23,48.99],[-2.68,48.71],[-1.71,48.78],[-2.02,49.56],[-1.94,49.81],[-1.34,49.86],[-1.08,49.54],[-0.06,49.47],[0.12,49.84],[1.31,50.21],[1.59,51.01],[2.57,51.24],[2.83,50.88],[3.16,50.92],[3.39,50.65],[4.26,50.37],[4.34,50.1],[4.86,50.3],[4.99,49.93],[5.54,49.67],[6.28,49.64],[6.78,49.33],[8.25,49.07],[8.27,48.81],[7.74,48.07],[7.74,47.5],[7.15,47.29],[6.4,46.58],[6.87,46.53],[7.16,45.97],[7.02,45.74],[7.3,45.39],[6.92,45.01],[7.18,44.75],[7.04,44.41],[7.71,44.3],[7.82,44.04],[7.58,43.64],[6.14,42.92],[3.98,43.43],[3.2,42.86],[3.32,42.33],[2.67,42.19],[1.94,42.22],[0.79,42.68],[-0.05,42.54],[-1.48,42.89],[-1.94,43.42],[-1.62,43.65],[-1.49,44.06],[-1.23,45.55],[-1.53,45.99],[-1.41,46.2],[-1.88,46.4],[-2.68,47.37],[-4.38,47.69],[-4.81,47.96],[-4.71,48.21]]]};
+const EU_NAME = { ie: 'Ireland', fr: 'France', es: 'Spain' }, euState = {};
+const inRing = (lat, lon, ring) => { let ins = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > lat) !== (yj > lat) && lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) ins = !ins; }
+  return ins; };
+const euAt = (lat, lon) => Object.keys(EU_OUTLINE).find(cc => EU_OUTLINE[cc].some(r => inRing(lat, lon, r)));
+async function loadCountry(cc) {
+  if (!cc || euState[cc]) return;
+  euState[cc] = 'loading';
+  let doc = null;
+  try { doc = await fetch(`data/eu/${cc}.json`).then(r => r.ok ? r.json() : null); } catch { doc = null; }
+  if (!doc) { euState[cc] = location.protocol === 'file:' ? 'none' : ''; return; } // the single-file PC copy has no country files; online, try again on the next move
+  ovc = ovc.concat((doc.camps || []).map(campRow)); stays = stays.concat((doc.stays || []).map(stayRow)); hotels = hotels.concat((doc.hotels || []).map(hotelRow));
+  resv = resv.concat((doc.resv || []).map(resvRow)); airf = airf.concat((doc.airf || []).map(airfRow));
+  euState[cc] = 'done'; render(); route(); refreshSoon();
+}
+function loadCountriesInView() {
+  if (!map) return;
+  const b = map.getBounds(), c = map.getCenter(), pts = [[c.lat, c.lng]];
+  if (map.getZoom() >= 6) pts.push([b.getNorth(), b.getWest()], [b.getNorth(), b.getEast()], [b.getSouth(), b.getWest()], [b.getSouth(), b.getEast()]);
+  for (const cc of new Set(pts.map(([la, lo]) => euAt(la, lo)).filter(Boolean))) loadCountry(cc);
 }
 // Usual SQM to Bortle bands (as on lightpollutionmap.info)
 const bortleOf = q => q >= 21.99 ? 1 : q >= 21.89 ? 2 : q >= 21.69 ? 3 : q >= 20.49 ? 4 : q >= 19.5 ? 5 : q >= 18.94 ? 6 : q >= 18.38 ? 7 : q >= 17.8 ? 8 : 9;
 function skyAt(lat, lon) {
-  const g = window.UK_SKY; if (!skyData || !g) return null;
-  const r = Math.floor((g.lat0 + g.rows * g.step - lat) / g.step), c = Math.floor((lon - g.lon0) / g.step);
-  if (r < 0 || c < 0 || r >= g.rows || c >= g.cols) return null;
-  const sqm = 16 + skyData[r * g.cols + c] / 10;
-  return { sqm: +sqm.toFixed(1), bortle: bortleOf(sqm) };
+  for (const { g, v } of skyGrids) {
+    const r = Math.floor((g.lat0 + g.rows * g.step - lat) / g.step), c = Math.floor((lon - g.lon0) / g.step);
+    if (r < 0 || c < 0 || r >= g.rows || c >= g.cols) continue;
+    const sqm = 16 + v[r * g.cols + c] / 10;
+    return { sqm: +sqm.toFixed(1), bortle: bortleOf(sqm) };
+  }
+  return null;
 }
 // Bortle used for filtering and display: the site's own value, else the atlas estimate.
 const siteBortle = s => s.bortle || (s.sqm && bortleOf(s.sqm)) || skyAt(s.lat, s.lon)?.bortle || null;
@@ -588,7 +622,7 @@ async function render() {
       .bindPopup(() => `<b>${esc(s.name)}</b><br>${scores[s.id]?.score ?? '–'} tonight · about ${fmtDrive(driveMins(s))}<br>
         <span class="key b${siteBortle(s) || 0}"><i></i></span> ${siteBortle(s) ? `Bortle ${siteBortle(s)}${siteSqm(s) ? ` (SQM ${(+siteSqm(s)).toFixed(1)})` : ''}` : 'Bortle unknown'}${s.type ? ' · ' + esc(s.type.replace(/ \(.*\)/, '')) : ''}<br>
         <span class="pwx">${popupWx(s)}</span>
-        <span class="pbtns">${favBtn(s, 'pbtn pfav')}<a class="pbtn" href="#site-${encodeURIComponent(s.id)}">Details ›</a><a class="pbtn" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Directions</a><a class="pbtn" href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${s.lat},${s.lon}" target="_blank" rel="noopener" title="Open Google Street View here to see the landscape">Street View</a><a class="pbtn" href="https://www.geograph.org.uk/near/${s.lat},${s.lon}" target="_blank" rel="noopener" title="Photos taken on the ground near here, from Geograph">Photos</a></span>`, { minWidth: 250 })
+        <span class="pbtns">${favBtn(s, 'pbtn pfav')}<a class="pbtn" href="#site-${encodeURIComponent(s.id)}">Details ›</a><a class="pbtn" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Directions</a><a class="pbtn" href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${s.lat},${s.lon}" target="_blank" rel="noopener" title="Open Google Street View here to see the landscape">Street View</a>${geographHere(s) ? `<a class="pbtn" href="https://www.geograph.org.uk/near/${s.lat},${s.lon}" target="_blank" rel="noopener" title="Photos taken on the ground near here, from Geograph">Photos</a>` : ''}</span>`, { minWidth: 250 })
       .on('popupopen', e => { if (!fcFresh(s)) fetchForecasts([s]).then(() => e.popup.isOpen() && e.popup.update()); }))._look = look;
   }
 }
@@ -656,6 +690,7 @@ function route() {
   $('detail').hidden = !s;
   if (s) { showDetail(s); scrollTo(0, 0); } else map?.invalidateSize();
 }
+const geographHere = s => s.lat > 49.8 && s.lat < 61 && s.lon > -10.8 && s.lon < 2; // Geograph covers Britain and Ireland only
 // Airbnb search over a box about 8 km around the site (Airbnb has no open listings data, so this is a search link).
 const staysUrl = s => { const dl = 0.07, dn = 0.11;
   return `https://www.airbnb.co.uk/s/homes?search_by_map=true&ne_lat=${(s.lat + dl).toFixed(3)}&ne_lng=${(s.lon + dn).toFixed(3)}&sw_lat=${(s.lat - dl).toFixed(3)}&sw_lng=${(s.lon - dn).toFixed(3)}&zoom=12`; };
@@ -712,7 +747,7 @@ function showDetail(s) {
       <a class="primary" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Directions</a>
       <a href="https://maps.apple.com/?daddr=${s.lat},${s.lon}" target="_blank" rel="noopener">Apple Maps</a>
       <a href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${s.lat},${s.lon}" target="_blank" rel="noopener" title="Open Google Street View here to see the landscape">Street View</a>
-      <a href="https://www.geograph.org.uk/near/${s.lat},${s.lon}" target="_blank" rel="noopener" title="Photos taken on the ground near here, from Geograph">Photos nearby</a>
+      ${geographHere(s) ? `<a href="https://www.geograph.org.uk/near/${s.lat},${s.lon}" target="_blank" rel="noopener" title="Photos taken on the ground near here, from Geograph">Photos nearby</a>` : ''}
       <a href="https://www.google.com/maps/search/campsites/@${s.lat},${s.lon},12z" target="_blank" rel="noopener">Campsites nearby</a>
       <a href="${staysUrl(s)}" target="_blank" rel="noopener">Airbnb stays nearby</a>
     </div>
@@ -877,7 +912,7 @@ async function suggestPlaces(v, withNom) {
   for (const p of pc?.result || []) if (keep.test(p.local_type || '')) add(p.name_1, p.county_unitary || p.region, p.latitude, p.longitude);
   if (withNom) {
     let nom = nomCache.get(q.toLowerCase());
-    if (!nom) { nom = await get(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&countrycodes=gb&format=jsonv2&limit=40`) || []; nomCache.set(q.toLowerCase(), nom); }
+    if (!nom) { nom = await get(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&countrycodes=gb,ie,fr,es&format=jsonv2&limit=40`) || []; nomCache.set(q.toLowerCase(), nom); }
     nom.filter(p => !/^(highway|building|place:house)$/.test(p.category) && +p.importance > 0.05).sort((a, b) => b.importance - a.importance)
       .forEach(p => { const parts = p.display_name.split(', '); add(parts[0], parts.slice(1).filter(x => !/^\d|England|Scotland|Wales|United Kingdom|Northern Ireland/.test(x) && !PC.test(x)).slice(-2).join(', '), +p.lat, +p.lon); });
   }
@@ -963,7 +998,7 @@ async function start() {
   // Paths: the standard OpenStreetMap map, which draws footpaths and bridleways (zoom in). Web only, as OSM needs a referrer.
   if (location.protocol !== 'file:') bases.Paths = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' });
   L.control.layers(bases).addTo(map);
-  map.on('moveend', () => { render(); if ($('fDrive').value === 'map') refreshSoon(); loadOsm(); });
+  map.on('moveend', () => { render(); if ($('fDrive').value === 'map') refreshSoon(); loadOsm(); loadCountriesInView(); });
   map.on('click', e => {
     if (adding === 'site') { setMode(false); openEditor({}, e.latlng); }
     else if (adding === 'home') { setMode(false); home = { lat: e.latlng.lat, lon: e.latlng.lng }; store.set('ds.home', home); store.set('ds.homeMoved', true); placeHome(); headerLine(); setCentre(null); }
@@ -979,6 +1014,7 @@ async function start() {
   loadNnr().then(() => { render(); route(); refreshScores(); });
   loadOsm();
   loadCamps().then(() => { render(); route(); refreshSoon(); });
+  loadCountriesInView();
   loadWild().then(() => { render(); route(); refreshSoon(); });
   loadNt().then(() => { render(); route(); refreshSoon(); });
   loadHeritage().then(() => { render(); route(); refreshSoon(); });

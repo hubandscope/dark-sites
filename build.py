@@ -11,6 +11,7 @@ html = html.replace('<link rel="icon" href="icon.svg">', f'<link rel="icon" href
 data = json.dumps(sites, ensure_ascii=False).replace('</', '<\\/')
 sky = (d/'skygrid.js').read_text()
 html = html.replace('<script src="skygrid.js"></script>', f'<script>\n{sky}\n</script>')
+html = html.replace('<script src="skygrid-eu.js"></script>', '<script>\n' + (d/'skygrid-eu.js').read_text() + '\n</script>')
 camps = (d/'data'/'campsites-uk.json').read_text()
 heritage = (d/'data'/'heritage-uk.json').read_text()
 resv = (d/'data'/'reservoirs-uk.json').read_text().replace('</', '<\\/')
