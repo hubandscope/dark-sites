@@ -1,4 +1,4 @@
-const BUILD = '2026-12-23 16:40'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-23 20:20'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -566,15 +566,19 @@ function driveMins(s) {
 const fmtDrive = m => m < 90 ? m + ' min' : (m / 60).toFixed(1).replace('.0', '') + ' h';
 
 // ---------- rendering ----------
+// Forgiving name search: ignores case, accents, hyphens and punctuation, treats "upon" as "on" and "&" as "and", and matches the words in any order.
+const searchNorm = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/&/g, ' and ').replace(/['’`.]/g, '').replace(/[^a-z0-9]+/g, ' ').replace(/\bupon\b/g, 'on').replace(/\bsaint\b/g, 'st').trim();
+const hay = s => s._hay ?? (s._hay = ' ' + searchNorm(s.name + ' ' + (s.owner || '') + ' ' + (s.type || '')));
 function filtered() {
   const view = $('fDrive').value === 'map' && map ? map.getBounds().pad(0.02) : null;
   const ty = $('fType').value;
   const mb = +$('fBortle').value;
   const st = $('fStatus').value, dr = view ? 0 : +$('fDrive').value, night = $('fNight').checked, q = PC.test($('fSearch').value) ? '' : $('fSearch').value.trim().toLowerCase();
+  const qWords = searchNorm(q).split(' ').filter(w => w && w !== 'and' && w !== 'the');
   if (ty === 'fav') return allSites().filter(s => isFav(s.id)); // favourites ignore the other filters
   // A name search under "All sites" also looks through hotels and stays, and if nothing matches in the map view (or drive time) it looks everywhere.
   const pick = (view, dr) => allSites().filter(s => (!view || view.contains([s.lat, s.lon])) && (ty ? (ty === 'local' ? !s.source : s.source === ty) : q.length >= 3 || (s.source !== 'Stays' && s.source !== 'Airfields')) && (!mb || !siteBortle(s) || siteBortle(s) <= mb) && (!st || s.status === st) && (!dr || driveMins(s) <= dr) &&
-    (!q || (s.name + ' ' + (s.owner || '') + ' ' + (s.type || '')).toLowerCase().includes(q)) &&
+    (!q || qWords.every(w => hay(s).includes(w))) &&
     (!night || s.access !== 'closed'));
   const got = pick(view, dr);
   return got.length || q.length < 3 || (!view && !dr) ? got : pick(null, 0);
