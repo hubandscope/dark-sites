@@ -206,3 +206,12 @@ body.red .score{text-shadow:none}
 #osmNote{margin:2px 0 6px;font-size:12px}
 #side{padding:8px 12px}
 @media(max-width:800px){.filters select,.filters input[type=search]{min-height:42px;font-size:16px}.filters{gap:8px 10px}}
+
+/* Night and twilight photo strip on a site page */
+.night{margin:10px 0 4px}
+.night h3{margin:0 0 6px;font-size:15px}
+.night .nrow{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x proximity}
+.night .nrow a{flex:0 0 auto;width:200px;text-decoration:none;color:var(--mute);font-size:12px;scroll-snap-align:start}
+.night .nrow img{display:block;width:200px;height:130px;object-fit:cover;border-radius:8px;border:1px solid var(--line);background:var(--panel)}
+.night .nrow span{display:block;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.red .night img{filter:grayscale(1) brightness(.6) sepia(1) hue-rotate(-50deg) saturate(4)}

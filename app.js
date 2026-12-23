@@ -1,4 +1,4 @@
-const BUILD = '2026-12-22 19:05'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-23 01:35'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -659,6 +659,44 @@ function route() {
 // Airbnb search over a box about 8 km around the site (Airbnb has no open listings data, so this is a search link).
 const staysUrl = s => { const dl = 0.07, dn = 0.11;
   return `https://www.airbnb.co.uk/s/homes?search_by_map=true&ne_lat=${(s.lat + dl).toFixed(3)}&ne_lng=${(s.lon + dn).toFixed(3)}&sw_lat=${(s.lat - dl).toFixed(3)}&sw_lng=${(s.lon - dn).toFixed(3)}&zoom=12`; };
+// Night, dusk and dawn photos near a site, from Wikimedia Commons (free to reuse, no key needed). Searched within 5 km, then 20 km if that finds few.
+const nightCache = new Map();
+const NIGHT_WORDS = '(night OR dusk OR dawn OR twilight OR sunset OR sunrise OR starry OR "milky way" OR "star trails" OR aurora OR moonlight OR moonrise)';
+const NIGHT_OK = /\b(night|dusk|dawn|twilight|sunset|sunrise|starry|milky way|star trails?|aurora|northern lights|moonlight|moonrise|nightfall|after dark)\b/i;
+const NIGHT_BAD = /bonfire|firework|night ?club|sunrising|sunset (road|close|avenue|drive|inn|house|cottage|view)|dawn (close|road)|christmas lights|illuminations/i;
+async function nightSearch(s, km) {
+  const p = new URLSearchParams({ action: 'query', format: 'json', origin: '*', generator: 'search', gsrnamespace: '6', gsrlimit: '40',
+    gsrsearch: `filetype:bitmap nearcoord:${km}km,${s.lat.toFixed(4)},${s.lon.toFixed(4)} ${NIGHT_WORDS}`, prop: 'imageinfo', iiprop: 'url|size', iiurlwidth: '320' });
+  const j = await fetch('https://commons.wikimedia.org/w/api.php?' + p, { signal: AbortSignal.timeout(15000) }).then(r => r.json());
+  return Object.values(j.query?.pages || {}).sort((a, b) => a.index - b.index).map(x => { const i = x.imageinfo?.[0] || {};
+    return { title: x.title.replace(/^File:/, '').replace(/\.[a-z]+$/i, '').replace(/ - geograph\.org\.uk - \d+$/, '').replace(/_/g, ' '), thumb: i.thumburl, page: i.descriptionurl, wide: (i.width || 0) >= (i.height || 1) }; })
+    .filter(x => x.thumb && /^https:\/\/upload\.wikimedia\.org\//.test(x.thumb) && /^https:\/\/commons\.wikimedia\.org\//.test(x.page || '') && NIGHT_OK.test(x.title) && !NIGHT_BAD.test(x.title));
+}
+async function nightPhotos(s) {
+  const box = $('dNight'); if (!box) return;
+  const draw = r => {
+    const el = $('dNight'); if (!el || detailSite() !== s) return;
+    el.textContent = '';
+    const h = document.createElement('h3'); h.textContent = 'Night, dusk and dawn photos nearby'; el.append(h);
+    if (r.photos.length) {
+      const row = document.createElement('div'); row.className = 'nrow';
+      for (const x of r.photos) { const a = document.createElement('a'); a.href = x.page; a.target = '_blank'; a.rel = 'noopener'; a.title = x.title;
+        const im = document.createElement('img'); im.src = x.thumb; im.alt = x.title; im.loading = 'lazy'; const c = document.createElement('span'); c.textContent = x.title; a.append(im, c); row.append(a); }
+      el.append(row);
+    }
+    const n = document.createElement('p'); n.className = 'note';
+    n.textContent = r.failed ? 'Could not load photos just now. ' : r.photos.length ? `Within about ${r.km} km, from Wikimedia Commons. Tap a photo for its credit and licence. ` : 'No night or twilight photos found within 20 km on Wikimedia Commons. ';
+    const f = document.createElement('a'); f.href = 'https://www.flickr.com/search/?text=' + encodeURIComponent(s.name.replace(/ \(.*\)$/, '') + ' night sky'); f.target = '_blank'; f.rel = 'noopener'; f.textContent = 'Search Flickr for night shots of this place';
+    n.append(f); el.append(n);
+  };
+  if (nightCache.has(s.id)) return draw(nightCache.get(s.id));
+  box.innerHTML = '<p class="note">Looking for night photos nearby…</p>';
+  let r;
+  try { let km = 5, ph = await nightSearch(s, 5); if (ph.length < 4) { km = 20; ph = await nightSearch(s, 20); }
+    ph.sort((a, b) => b.wide - a.wide); r = { km, photos: ph.slice(0, 8) }; nightCache.set(s.id, r);
+  } catch { r = { photos: [], failed: true }; }
+  draw(r);
+}
 function showDetail(s) {
   const sc = scores[s.id] || {};
   $('dName').textContent = s.name;
@@ -677,6 +715,7 @@ function showDetail(s) {
       <a href="https://www.google.com/maps/search/campsites/@${s.lat},${s.lon},12z" target="_blank" rel="noopener">Campsites nearby</a>
       <a href="${staysUrl(s)}" target="_blank" rel="noopener">Airbnb stays nearby</a>
     </div>
+    <div id="dNight" class="night"></div>
     <p class="verdict"><b style="color:${colour(sc.score)}">${sc.score ?? '–'}</b> ${esc(verdict)}</p>
     ${grid(sc.hours || [])}
     <p class="note">${sc.win ? `Dark ${hhmm(sc.win.from)} to ${hhmm(sc.win.to)}.` : ''} ${dewHour ? `Dew likely from about ${new Date(dewHour.t).getHours()}:00, bring a heater band.` : ''} ${fcAge != null ? `Forecast ${fcAge} min old${sc.fc.stale ? ' (offline)' : ''}.` : ''}</p>
@@ -701,6 +740,7 @@ function showDetail(s) {
       <button type="button" id="dEdit">Edit</button>
       <button type="button" id="dCopy">Copy link to this page</button>
     </div>`;
+  nightPhotos(s);
   $('dEdit').addEventListener('click', () => openEditor(s));
   $('dCopy').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(location.href); $('dCopy').textContent = 'Link copied'; } catch { $('dCopy').textContent = 'Copy failed'; }
