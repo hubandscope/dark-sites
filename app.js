@@ -1,4 +1,4 @@
-const BUILD = '2026-12-23 14:30'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-23 15:50'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -622,7 +622,7 @@ async function render() {
       .bindPopup(() => `<b>${esc(s.name)}</b><br>${scores[s.id]?.score ?? '–'} tonight · about ${fmtDrive(driveMins(s))}<br>
         <span class="key b${siteBortle(s) || 0}"><i></i></span> ${siteBortle(s) ? `Bortle ${siteBortle(s)}${siteSqm(s) ? ` (SQM ${(+siteSqm(s)).toFixed(1)})` : ''}` : 'Bortle unknown'}${s.type ? ' · ' + esc(s.type.replace(/ \(.*\)/, '')) : ''}<br>
         <span class="pwx">${popupWx(s)}</span>
-        <span class="pbtns">${favBtn(s, 'pbtn pfav')}<a class="pbtn" href="#site-${encodeURIComponent(s.id)}">Details ›</a><a class="pbtn" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Directions</a><a class="pbtn" href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${s.lat},${s.lon}" target="_blank" rel="noopener" title="Open Google Street View here to see the landscape">Street View</a>${geographHere(s) ? `<a class="pbtn" href="https://www.geograph.org.uk/near/${s.lat},${s.lon}" target="_blank" rel="noopener" title="Photos taken on the ground near here, from Geograph">Photos</a>` : ''}</span>`, { minWidth: 250 })
+        <span class="pbtns">${favBtn(s, 'pbtn pfav')}<a class="pbtn" href="#site-${encodeURIComponent(s.id)}">Details ›</a><a class="pbtn" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Directions</a><a class="pbtn" href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${s.lat},${s.lon}" target="_blank" rel="noopener" title="Open Google Street View here to see the landscape">Street View</a>${geographHere(s) ? `<a class="pbtn" href="https://www.geograph.org.uk/near/${s.lat},${s.lon}" target="_blank" rel="noopener" title="Photos taken on the ground near here, from Geograph">Photos</a>` : ''}<a class="pbtn pwide3" href="https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lon}" target="_blank" rel="noopener">Open in Google Maps</a></span>`, { minWidth: 250 })
       .on('popupopen', e => { if (!fcFresh(s)) fetchForecasts([s]).then(() => e.popup.isOpen() && e.popup.update()); }))._look = look;
   }
 }
@@ -694,6 +694,19 @@ const geographHere = s => s.lat > 49.8 && s.lat < 61 && s.lon > -10.8 && s.lon <
 // Airbnb search over a box about 8 km around the site (Airbnb has no open listings data, so this is a search link).
 const staysUrl = s => { const dl = 0.07, dn = 0.11;
   return `https://www.airbnb.co.uk/s/homes?search_by_map=true&ne_lat=${(s.lat + dl).toFixed(3)}&ne_lng=${(s.lon + dn).toFixed(3)}&sw_lat=${(s.lat - dl).toFixed(3)}&sw_lng=${(s.lon - dn).toFixed(3)}&zoom=12`; };
+// Waypoints as a GPX 1.1 file, which Garmin units and most navigation apps import. Names are cut to 30 characters in <name> for older units; the full name is in <desc>.
+const xmlEsc = t => String(t ?? '').replace(/[<>&'"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
+function saveGpx(sites, title) {
+  const wpts = sites.map(s => `  <wpt lat="${s.lat.toFixed(6)}" lon="${s.lon.toFixed(6)}">
+    <name>${xmlEsc(s.name.slice(0, 30))}</name>
+    <desc>${xmlEsc([s.name, s.type, siteBortle(s) ? 'Bortle ' + siteBortle(s) : '', s.parking || ''].filter(Boolean).join('. '))}</desc>
+    <sym>Scenic Area</sym>
+  </wpt>`).join('\n');
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Dark Sites" xmlns="http://www.topografix.com/GPX/1/1">\n  <metadata><name>${xmlEsc(title)}</name></metadata>\n${wpts}\n</gpx>\n`;
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([gpx], { type: 'application/gpx+xml' }));
+  a.download = (title.replace(/[^\w -]+/g, '').trim().replace(/\s+/g, '-').slice(0, 50) || 'dark-site') + '.gpx';
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
 // Night, dusk and dawn photos near a site, from Wikimedia Commons (free to reuse, no key needed). Searched within 5 km, then 20 km if that finds few.
 const nightCache = new Map();
 const NIGHT_WORDS = '(night OR dusk OR dawn OR twilight OR sunset OR sunrise OR starry OR "milky way" OR "star trails" OR aurora OR moonlight OR moonrise)';
@@ -745,6 +758,7 @@ function showDetail(s) {
     <div class="links top">
       <button type="button" class="favbig" data-fav="${esc(s.id)}" aria-pressed="${isFav(s.id)}">${isFav(s.id) ? '★ Favourite' : '☆ Add to favourites'}</button>
       <a class="primary" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Directions</a>
+      <a href="https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lon}" target="_blank" rel="noopener" title="Open this spot in Google Maps, where you can save it, switch to satellite or start Street View">Google Maps</a>
       <a href="https://maps.apple.com/?daddr=${s.lat},${s.lon}" target="_blank" rel="noopener">Apple Maps</a>
       <a href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${s.lat},${s.lon}" target="_blank" rel="noopener" title="Open Google Street View here to see the landscape">Street View</a>
       ${geographHere(s) ? `<a href="https://www.geograph.org.uk/near/${s.lat},${s.lon}" target="_blank" rel="noopener" title="Photos taken on the ground near here, from Geograph">Photos nearby</a>` : ''}
@@ -774,10 +788,16 @@ function showDetail(s) {
       <a href="https://www.lightpollutionmap.info/#zoom=12&lat=${s.lat}&lon=${s.lon}" target="_blank" rel="noopener">Light pollution map</a>
       ${s.url && /^https:\/\//.test(s.url) ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">Site page</a>` : ''}
       <button type="button" id="dEdit">Edit</button>
+      <button type="button" id="dGpx" title="A GPX waypoint file for a Garmin or other sat nav, or apps such as OsmAnd and Gaia GPS">Save as waypoint (GPX)</button>
+      <button type="button" id="dCoords">Copy coordinates</button>
       <button type="button" id="dCopy">Copy link to this page</button>
     </div>`;
   nightPhotos(s);
   $('dEdit').addEventListener('click', () => openEditor(s));
+  $('dGpx').addEventListener('click', () => saveGpx([s], s.name));
+  $('dCoords').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(`${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}`); $('dCoords').textContent = 'Coordinates copied'; } catch { $('dCoords').textContent = 'Copy failed'; }
+  });
   $('dCopy').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(location.href); $('dCopy').textContent = 'Link copied'; } catch { $('dCopy').textContent = 'Copy failed'; }
   });
@@ -976,6 +996,7 @@ $('btnExport').addEventListener('click', async () => {
   catch { $('btnExport').textContent = 'Copy failed'; }
   setTimeout(() => $('btnExport').textContent = 'Copy my sites as JSON', 2000);
 });
+$('btnGpxFavs').addEventListener('click', () => { const f = allSites().filter(x => isFav(x.id)); if (f.length) saveGpx(f, 'Dark Sites favourites'); else $('btnGpxFavs').textContent = 'No favourites yet'; });
 
 // ---------- start ----------
 function placeHome() {

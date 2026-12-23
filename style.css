@@ -157,6 +157,7 @@ body.red .score{text-shadow:none}
 .leaflet-popup-content .pbtn.pfav{padding:6px 8px}
 .leaflet-popup-content .pbtn.pfav{grid-row:span 2}
 .leaflet-popup-content a.pbtn.pwide{grid-column:span 2}
+.leaflet-popup-content a.pbtn.pwide3{grid-column:1 / -1}
 .leaflet-popup-content a.pbtn{flex:1;text-align:center;border-radius:8px;background:#1a56c4;color:#fff;font-weight:600;text-decoration:none}
 .leaflet-popup-content a.pbtn+a.pbtn{background:#e8ecf8;color:#1a56c4}
 #list li.nomatch{display:block;padding:12px;color:var(--mute);border:1px dashed var(--line);border-radius:10px}
