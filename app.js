@@ -1,4 +1,4 @@
-const BUILD = '2026-12-23 20:20'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-23 20:55'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -235,7 +235,7 @@ async function loadStays() {
 }
 // Named reservoirs (wide open water, low horizons), pinned on a car park beside them where the map data has one (built into data/reservoirs-uk.json).
 let resv = [];
-const resvRow = ([id, name, lat, lon, park, parkName]) => ({ id: 'rv-' + id, name, lat, lon, type: 'Reservoir', owner: '',
+const resvRow = ([id, name, lat, lon, park, parkName, url]) => ({ id: 'rv-' + id, name, lat, lon, type: 'Reservoir', owner: '', url: url || '',
     access: 'unknown', source: 'Reservoirs', status: 'candidate',
     parking: park ? (parkName ? `${parkName} (pin is here)` : 'Car park beside the water (pin is here)') : 'No car park in the map data. The pin is the middle of the water, so look for a lay-by or shore road.',
     accessNote: 'Water company car parks often have barriers locked at dusk, and some are for anglers or sailing club members only. Check the signs before relying on it at night.',
@@ -261,7 +261,7 @@ let cparks = [];
 async function loadCparks() {
   let doc = window.EMBEDDED_CPARKS;
   if (!doc) try { doc = await fetch('data/countryparks-uk.json').then(r => r.ok ? r.json() : null); } catch { doc = null; }
-  cparks = (doc?.sites || []).map(([id, name, lat, lon, park, parkName]) => ({ id: 'cp-' + id, name, lat, lon, type: 'Country park', owner: '',
+  cparks = (doc?.sites || []).map(([id, name, lat, lon, park, parkName, url]) => ({ id: 'cp-' + id, name, lat, lon, type: 'Country park', owner: '', url: url || '',
     access: 'unknown', source: 'Country parks', status: 'candidate',
     parking: park ? (parkName ? `${parkName} (pin is here)` : 'Car park in or beside the park (pin is here)') : 'No car park in the map data. The pin is the middle of the park.',
     accessNote: 'Many country park car parks have gates or barriers locked at dusk, and some charge. Check the signs or the council website before relying on it at night.',
@@ -270,8 +270,8 @@ async function loadCparks() {
 // Airfields and motorsport circuits: flat, open, hard standing, but nearly all private, so "ask first" (built into data/airfields-uk.json). Shown only under their own Type.
 let airf = [];
 const AF_TYPE = { a: 'Airfield', d: 'Disused airfield', c: 'Motorsport circuit' };
-const airfRow = ([id, name, lat, lon, kind, url]) => ({ id: 'af-' + id, name, lat, lon, type: AF_TYPE[kind] || 'Airfield', owner: '',
-    access: 'permit', source: 'Airfields', status: 'candidate', url: url || '',
+const airfRow = ([id, name, lat, lon, kind, url, wiki]) => ({ id: 'af-' + id, name, lat, lon, type: AF_TYPE[kind] || 'Airfield', owner: '',
+    access: 'permit', source: 'Airfields', status: 'candidate', url: url || '', wiki: wiki || '',
     accessNote: kind === 'c' ? 'Private venue, usually gated. Ask the circuit or club before visiting, and never go onto the track.'
       : kind === 'd' ? 'Old airfields are nearly always private now: farmland, industrial estates, solar farms or motorsport venues. Ask the owner first, and keep to public roads and footpaths otherwise.'
       : 'Private land, and often a working farm strip, flying club or business. Ask the owner or club first. Never go onto a runway, and expect lights and security at active airfields.',
@@ -569,6 +569,10 @@ const fmtDrive = m => m < 90 ? m + ' min' : (m / 60).toFixed(1).replace('.0', ''
 // Forgiving name search: ignores case, accents, hyphens and punctuation, treats "upon" as "on" and "&" as "and", and matches the words in any order.
 const searchNorm = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/&/g, ' and ').replace(/['’`.]/g, '').replace(/[^a-z0-9]+/g, ' ').replace(/\bupon\b/g, 'on').replace(/\bsaint\b/g, 'st').trim();
 const hay = s => s._hay ?? (s._hay = ' ' + searchNorm(s.name + ' ' + (s.owner || '') + ' ' + (s.type || '')));
+// The site's own website, where one is on record. Lists drawn from map data call it "Website"; curated and official lists link to a page about the site.
+const webUrl = s => s.url && /^https?:\/\/[^\s"<>]+$/.test(s.url) ? s.url : '';
+const webLabel = s => /wikipedia\.org/.test(s.url) ? 'Wikipedia' : 'Website';
+const webLink = (s, cls) => webUrl(s) ? `<a ${cls ? `class="${cls}" ` : ''}href="${esc(webUrl(s))}" target="_blank" rel="noopener" title="${esc(webUrl(s).replace(/^https?:\/\/(www\.)?/, '').split('/')[0])}">${webLabel(s)}</a>` : '';
 function filtered() {
   const view = $('fDrive').value === 'map' && map ? map.getBounds().pad(0.02) : null;
   const ty = $('fType').value;
@@ -638,7 +642,7 @@ async function render() {
         <span class="key b${siteBortle(s) || 0}"><i></i></span> ${siteBortle(s) ? `Bortle ${siteBortle(s)}${siteSqm(s) ? ` (SQM ${(+siteSqm(s)).toFixed(1)})` : ''}` : 'Bortle unknown'}${s.type ? ' · ' + esc(s.type.replace(/ \(.*\)/, '')) : ''}<br>
         ${elevText(s) ? `Elevation ${elevText(s)}<br>` : ''}
         <span class="pwx">${popupWx(s)}</span>
-        <span class="pbtns">${favBtn(s, 'pbtn pfav')}<a class="pbtn" href="#site-${encodeURIComponent(s.id)}">Details ›</a><a class="pbtn" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Directions</a><a class="pbtn" href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${s.lat},${s.lon}" target="_blank" rel="noopener" title="Open Google Street View here to see the landscape">Street View</a>${geographHere(s) ? `<a class="pbtn" href="https://www.geograph.org.uk/near/${s.lat},${s.lon}" target="_blank" rel="noopener" title="Photos taken on the ground near here, from Geograph">Photos</a>` : ''}<a class="pbtn pwide3" href="https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lon}" target="_blank" rel="noopener">Open in Google Maps</a></span>`, { minWidth: 250 })
+        <span class="pbtns">${favBtn(s, 'pbtn pfav')}<a class="pbtn" href="#site-${encodeURIComponent(s.id)}">Details ›</a><a class="pbtn" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Directions</a><a class="pbtn" href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${s.lat},${s.lon}" target="_blank" rel="noopener" title="Open Google Street View here to see the landscape">Street View</a>${geographHere(s) ? `<a class="pbtn" href="https://www.geograph.org.uk/near/${s.lat},${s.lon}" target="_blank" rel="noopener" title="Photos taken on the ground near here, from Geograph">Photos</a>` : ''}${webLink(s, 'pbtn pwide3')}<a class="pbtn pwide3" href="https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lon}" target="_blank" rel="noopener">Open in Google Maps</a></span>`, { minWidth: 250 })
       .on('popupopen', e => { if (!fcFresh(s)) fetchForecasts([s]).then(() => e.popup.isOpen() && e.popup.update()); loadElev(s).then(got => got && e.popup.isOpen() && e.popup.update()); }))._look = look;
   }
 }
@@ -789,6 +793,7 @@ function showDetail(s) {
       <a class="primary" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Directions</a>
       <a href="https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lon}" target="_blank" rel="noopener" title="Open this spot in Google Maps, where you can save it, switch to satellite or start Street View">Google Maps</a>
       <a href="https://maps.apple.com/?daddr=${s.lat},${s.lon}" target="_blank" rel="noopener">Apple Maps</a>
+      ${webLink(s, '')}
       <a href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${s.lat},${s.lon}" target="_blank" rel="noopener" title="Open Google Street View here to see the landscape">Street View</a>
       ${geographHere(s) ? `<a href="https://www.geograph.org.uk/near/${s.lat},${s.lon}" target="_blank" rel="noopener" title="Photos taken on the ground near here, from Geograph">Photos nearby</a>` : ''}
       <a href="https://www.google.com/maps/search/campsites/@${s.lat},${s.lon},12z" target="_blank" rel="noopener">Campsites nearby</a>
@@ -816,7 +821,8 @@ function showDetail(s) {
     <div class="links">
       <a href="https://clearoutside.com/forecast/${s.lat.toFixed(2)}/${s.lon.toFixed(2)}" target="_blank" rel="noopener">Clear Outside</a>
       <a href="https://www.lightpollutionmap.info/#zoom=12&lat=${s.lat}&lon=${s.lon}" target="_blank" rel="noopener">Light pollution map</a>
-      ${s.url && /^https:\/\//.test(s.url) ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">Site page</a>` : ''}
+      ${s.source === 'Airfields' && !s.url ? `<a href="https://www.google.com/search?q=${encodeURIComponent(s.name)}" target="_blank" rel="noopener" title="No website on record for this one, so this searches the web for its name">Search for website</a>` : ''}
+      ${s.wiki && /^https:\/\//.test(s.wiki) ? `<a href="${esc(s.wiki)}" target="_blank" rel="noopener">Wikipedia</a>` : ''}
       <button type="button" id="dEdit">Edit</button>
       <button type="button" id="dGpx" title="A GPX waypoint file for a Garmin or other sat nav, or apps such as OsmAnd and Gaia GPS">Save as waypoint (GPX)</button>
       <button type="button" id="dCoords">Copy coordinates</button>
