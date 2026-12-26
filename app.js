@@ -1,4 +1,4 @@
-const BUILD = '2026-12-23 20:55'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-26 21:50'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -327,6 +327,7 @@ function loadSky() {
         const d = x.getImageData(0, 0, g.cols, g.rows).data, v = new Uint8Array(g.cols * g.rows);
         for (let i = 0; i < v.length; i++) v[i] = d[i * 4];
         skyGrids.push({ g, v }); skyGrids.sort((a, b) => (a.g === window.UK_SKY ? 0 : 1) - (b.g === window.UK_SKY ? 0 : 1));
+        window.dispatchEvent(new Event('ds-sky'));
         if (g !== window.UK_SKY) { baseKey = ''; try { render(); } catch { /* not drawn yet */ } } // a grid that arrives late: redraw with its estimates
       } catch { /* canvas blocked: no estimates */ }
       res();
@@ -1073,6 +1074,33 @@ function placeHome() {
   const icon = L.divIcon({ className: '', html: '<div class="home-pin" title="Home"></div>', iconSize: [16, 16] });
   if (homeMarker) homeMarker.setLatLng([home.lat, home.lon]); else homeMarker = L.marker([home.lat, home.lon], { icon, title: 'Home', interactive: false }).addTo(map);
 }
+// ---------- light pollution overlay: the darkness grids drawn over the map in the Bortle colours of the key ----------
+const SKY_RGB = [[17, 17, 17], [90, 90, 90], [47, 111, 214], [46, 158, 74], [232, 213, 42], [240, 138, 36], [217, 48, 44], [243, 166, 198], [255, 255, 255]];
+const mercY = lat => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
+function skyImage({ g, v }, skip) {
+  // The grid has even steps of latitude, the map is Mercator, so resample the rows or the picture drifts north-south.
+  const north = g.lat0 + g.rows * g.step, yN = mercY(north), yS = mercY(g.lat0);
+  const h = Math.round(g.rows * (yN - yS) / ((north - g.lat0) * Math.PI / 180)), c = document.createElement('canvas');
+  c.width = g.cols; c.height = h;
+  const x = c.getContext('2d'), im = x.createImageData(g.cols, h), d = im.data;
+  for (let r = 0; r < h; r++) {
+    const lat = (2 * Math.atan(Math.exp(yN - (r + 0.5) * (yN - yS) / h)) - Math.PI / 2) * 180 / Math.PI;
+    const gr = Math.min(g.rows - 1, Math.max(0, Math.floor((north - lat) / g.step)));
+    for (let col = 0; col < g.cols; col++) {
+      const o = (r * g.cols + col) * 4;
+      if (skip && skip(lat, g.lon0 + (col + 0.5) * g.step)) continue; // the finer UK grid covers this part
+      const rgb = SKY_RGB[bortleOf(16 + v[gr * g.cols + col] / 10) - 1];
+      d[o] = rgb[0]; d[o + 1] = rgb[1]; d[o + 2] = rgb[2]; d[o + 3] = 255;
+    }
+  }
+  x.putImageData(im, 0, 0);
+  return L.imageOverlay(c.toDataURL('image/png'), [[g.lat0, g.lon0], [north, g.lon0 + g.cols * g.step]], { opacity: 0.5, className: 'skyimg', interactive: false });
+}
+function fillSkyLayer(group) {
+  const uk = skyGrids.find(k => k.g === window.UK_SKY)?.g;
+  const inUk = uk && ((lat, lon) => lat >= uk.lat0 && lat < uk.lat0 + uk.rows * uk.step && lon >= uk.lon0 && lon < uk.lon0 + uk.cols * uk.step);
+  for (const k of skyGrids) if (!k.drawn) { k.drawn = true; try { group.addLayer(skyImage(k, k.g === uk ? null : inUk)); } catch { k.drawn = false; } }
+}
 async function start() {
   if (store.get('ds.red', false)) { document.body.classList.add('red'); $('btnRed').setAttribute('aria-pressed', 'true'); }
   for (const id of ['fStatus', 'fDrive', 'fType', 'fBortle']) { const v = store.get('ds.f.' + id, null); if (v !== null) $(id).value = v; }
@@ -1088,7 +1116,13 @@ async function start() {
   const bases = { Dark: dark, Streets: esri('World_Street_Map', { maxZoom: 18 }), Satellite: esri('World_Imagery', { maxZoom: 18 }) };
   // Paths: the standard OpenStreetMap map, which draws footpaths and bridleways (zoom in). Web only, as OSM needs a referrer.
   if (location.protocol !== 'file:') bases.Paths = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' });
-  L.control.layers(bases).addTo(map);
+  // Light pollution: built from the darkness grids the first time it is switched on, and remembered.
+  const skyLayer = L.layerGroup();
+  skyLayer.on('add', () => { fillSkyLayer(skyLayer); store.set('ds.skyOverlay', true); $('skyNote')?.removeAttribute('hidden'); });
+  skyLayer.on('remove', () => { store.set('ds.skyOverlay', false); $('skyNote')?.setAttribute('hidden', ''); });
+  window.addEventListener('ds-sky', () => map.hasLayer(skyLayer) && fillSkyLayer(skyLayer)); // a grid that arrives after it was switched on
+  L.control.layers(bases, { 'Light pollution': skyLayer }).addTo(map);
+  if (store.get('ds.skyOverlay', false)) skyLayer.addTo(map);
   map.on('moveend', () => { render(); if ($('fDrive').value === 'map') refreshSoon(); loadOsm(); loadCountriesInView(); });
   map.on('click', e => {
     if (adding === 'site') { setMode(false); openEditor({}, e.latlng); }

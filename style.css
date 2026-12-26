@@ -227,3 +227,6 @@ body.red .night img{filter:grayscale(1) brightness(.6) sepia(1) hue-rotate(-50de
 .wel form{display:flex;gap:8px}
 .wel form input{flex:1;min-width:0}
 .wel .quiet{background:none;border:none;color:var(--mute);text-decoration:underline;padding:4px}
+
+.skyimg{image-rendering:auto;pointer-events:none}
+body.red .skyimg{filter:grayscale(1) sepia(1) saturate(6) hue-rotate(-50deg) brightness(.7)}
