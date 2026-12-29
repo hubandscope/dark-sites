@@ -1,4 +1,4 @@
-const BUILD = '2026-12-26 21:50'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-29 09:50'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -99,12 +99,29 @@ const hhmm = d => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-di
 // only for the sites being shown (nearest first) plus any site page that is open.
 // Sites share one forecast per 0.1° square (about 7 by 11 km) and keep it for two hours, to stay inside Open-Meteo's free daily allowance.
 const fcKey = s => `${s.lat.toFixed(1)},${s.lon.toFixed(1)}`;
-const fcFresh = s => { const h = forecasts[fcKey(s)]; return !!h && Date.now() - h.at < 72e5; };
+const fcFresh = s => { const h = forecasts[fcKey(s)]; return !!h && h.v === 2 && Date.now() - h.at < 72e5; };
 let fcBlocked = store.get('ds.fcBlocked', 0); // set when Open-Meteo says the allowance is used up; no retries for 15 minutes
 const fcLimited = () => Date.now() - fcBlocked < 9e5;
 const getFc = s => { const h = forecasts[fcKey(s)]; return h ? (fcFresh(s) ? h : { ...h, stale: true }) : null; };
 const HOURLY = '&hourly=cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,wind_speed_10m,temperature_2m,dew_point_2m,relative_humidity_2m,precipitation_probability' +
   '&wind_speed_unit=mph&timeformat=unixtime&forecast_days=2&past_hours=12';
+// Cloud is the hard part of a forecast, and one model on its own can show a clear gap that no other model agrees with
+// (the 2 km Met Office model is jumpy hour to hour). So total cloud is the middle value of four models: the default
+// (Met Office in the UK), ECMWF, DWD ICON and NOAA GFS. The clearest and cloudiest of them are kept to show how far they disagree.
+const CLOUD_MODELS = ['ecmwf_ifs025', 'icon_seamless', 'gfs_seamless'];
+const HOURLY_MODELS = '&hourly=cloud_cover&models=' + CLOUD_MODELS.join(',') + '&timeformat=unixtime&forecast_days=2&past_hours=12';
+const median = a => { const b = [...a].sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+function blendCloud(hours, x) {
+  if (!x?.time) return hours;
+  const at = new Map(x.time.map((t, i) => [t * 1000, i]));
+  for (const h of hours) {
+    const i = at.get(h.t); if (i == null || h.cloud == null) continue;
+    const vals = [h.cloud, ...CLOUD_MODELS.map(m => x['cloud_cover_' + m]?.[i]).filter(v => typeof v === 'number')];
+    if (vals.length < 3) continue; // too few to out-vote one model
+    h.own = h.cloud; h.cloud = Math.round(median(vals)); h.cmin = Math.min(...vals); h.cmax = Math.max(...vals); h.models = vals.length;
+  }
+  return hours;
+}
 const toHours = h => h.time.map((t, j) => ({ t: t * 1000, cloud: h.cloud_cover[j], low: h.cloud_cover_low[j], mid: h.cloud_cover_mid[j],
   high: h.cloud_cover_high[j], wind: h.wind_speed_10m[j], temp: h.temperature_2m[j], dew: h.dew_point_2m[j],
   rh: h.relative_humidity_2m?.[j], rain: h.precipitation_probability?.[j], seeing: null, transp: null }));
@@ -125,9 +142,11 @@ async function fetchFresh(sites) {
     try {
       const url = `https://api.open-meteo.com/v1/forecast?latitude=${batch.map(s => s.lat.toFixed(1)).join(',')}` +
         `&longitude=${batch.map(s => s.lon.toFixed(1)).join(',')}` + HOURLY;
+      const more = fetch(url.split('&hourly=')[0] + HOURLY_MODELS).then(r => r.ok ? r.json() : null).catch(() => null); // the other models, in step
       let j = await fetch(url).then(r => r.ok ? r.json() : Promise.reject(r.status));
       if (!Array.isArray(j)) j = [j];
-      j.forEach((d, n) => { if (d?.hourly) forecasts[fcKey(batch[n])] = { at: Date.now(), hours: toHours(d.hourly) }; });
+      let x = await more; if (x && !Array.isArray(x)) x = [x];
+      j.forEach((d, n) => { if (d?.hourly) forecasts[fcKey(batch[n])] = { at: Date.now(), v: 2, hours: blendCloud(toHours(d.hourly), x?.[n]?.hourly) }; });
     } catch (e) { if (e === 429) { fcBlocked = Date.now(); store.set('ds.fcBlocked', fcBlocked); break; } /* otherwise offline: keep whatever we had */ }
   }
   need.forEach(s => fcBusy.delete(fcKey(s))); done();
@@ -786,7 +805,8 @@ function showDetail(s) {
   const hz = s.horizon || {};
   const fcAge = sc.fc ? Math.round((Date.now() - sc.fc.at) / 6e4) : null;
   const best = sc.bestAt ? `Best from about ${hhmm(new Date(sc.bestAt.t))}.` : '';
-  const verdict = sc.score == null ? 'No forecast yet.' : sc.score >= 65 ? `Worth going tonight. ${best}` : sc.score >= 35 ? `Patchy tonight. ${best}` : 'Poor tonight.';
+  const split = sc.bestAt?.models && sc.bestAt.cmax - sc.bestAt.cmin >= 50 ? ' The forecast models disagree about the cloud then, so check again nearer the time.' : '';
+  const verdict = sc.score == null ? 'No forecast yet.' : sc.score >= 65 ? `Worth going tonight. ${best}${split}` : sc.score >= 35 ? `Patchy tonight. ${best}${split}` : 'Poor tonight.';
   const dewHour = sc.hours?.find(h => h.temp - h.dew < 2);
   $('dBody').innerHTML = `
     <div class="links top">
@@ -852,6 +872,7 @@ function grid(hours) {
   const rows = [
     ['Score', h => cell(h.score, 35, 65)],
     ['Total cloud %', h => cell(h.cloud, 70, 30)],
+    ...(hours.some(h => h.models) ? [['Clearest model %', h => cell(h.cmin, 70, 30)], ['Cloudiest model %', h => cell(h.cmax, 70, 30)]] : []),
     ['Low cloud %', h => cell(h.low, 70, 30)],
     ['Mid cloud %', h => cell(h.mid, 70, 30)],
     ['High cloud %', h => cell(h.high, 70, 30)],
