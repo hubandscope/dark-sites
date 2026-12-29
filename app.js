@@ -1,4 +1,4 @@
-const BUILD = '2026-12-29 09:50'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-29 10:25'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -1122,6 +1122,57 @@ function fillSkyLayer(group) {
   const inUk = uk && ((lat, lon) => lat >= uk.lat0 && lat < uk.lat0 + uk.rows * uk.step && lon >= uk.lon0 && lon < uk.lon0 + uk.cols * uk.step);
   for (const k of skyGrids) if (!k.drawn) { k.drawn = true; try { group.addLayer(skyImage(k, k.g === uk ? null : inUk)); } catch { k.drawn = false; } }
 }
+// ---------- install and offline use ----------
+// "Install app" puts Dark Sites on the home screen or desktop. "Save for offline" downloads every data file now, so the
+// whole site list, darkness map and night times work with no signal. Nothing is downloaded until asked.
+const OFFLINE_CACHE = 'dark-sites-offline'; // kept across updates by sw.js
+const OFF_UK = ['./', 'index.html', 'style.css', 'app.js', 'skygrid.js', 'skygrid-eu.js', 'sites.json', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png',
+  'data/campsites-uk.json', 'data/heritage-uk.json', 'data/stays-uk.json', 'data/reservoirs-uk.json', 'data/hotels-uk.json', 'data/countryparks-uk.json', 'data/airfields-uk.json'];
+const OFF_EU = ['data/eu/ie.json', 'data/eu/fr.json', 'data/eu/es.json'];
+async function saveOffline(eu, onStep = () => {}) {
+  const files = eu ? [...OFF_UK, ...OFF_EU] : OFF_UK, c = await caches.open(OFFLINE_CACHE);
+  let n = 0;
+  for (const f of files) {
+    const r = await fetch(f, { cache: 'no-cache' });
+    if (!r.ok) throw new Error(f);
+    await c.put(new URL(f, location.href).href, r);
+    onStep(++n, files.length);
+  }
+  if (!eu) for (const f of OFF_EU) await c.delete(new URL(f, location.href).href);
+  store.set('ds.offline', { build: BUILD, eu: !!eu, at: Date.now() });
+  try { await navigator.storage?.persist?.(); } catch { /* the browser decides */ }
+}
+function setupAppBar() {
+  const bar = $('appBar');
+  if (!bar || location.protocol !== 'https:' || !('serviceWorker' in navigator) || !('caches' in window)) return;
+  bar.hidden = false;
+  const note = $('offNote'), btn = $('btnOffline'), eu = $('offEu'), rm = $('btnOffRemove'), inst = $('btnInstall');
+  const show = msg => {
+    const m = store.get('ds.offline', null);
+    btn.textContent = m ? 'Update the saved copy' : 'Save for offline (about 3 MB)';
+    rm.hidden = !m; if (m) eu.checked = m.eu;
+    note.textContent = msg || (m ? `Saved on this device${m.eu ? ', with Ireland, France and Spain' : ''}. Sites, darkness and night times work with no signal. Weather, map tiles you have not viewed, and photos still need a connection.`
+      : 'Saves every site on this device, so the app opens with no signal. Weather, new map tiles and photos still need a connection.');
+  };
+  show();
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    try { await saveOffline(eu.checked, (n, all) => { note.textContent = `Saving ${n} of ${all} files. Keep this page open.`; }); show(); }
+    catch { show('Could not save everything. Check the connection and try again.'); }
+    btn.disabled = false;
+  });
+  rm.addEventListener('click', async () => { await caches.delete(OFFLINE_CACHE); store.set('ds.offline', null); show('Saved copy removed.'); });
+  // Keep a saved copy in step with the app: refresh it quietly after an update.
+  const m = store.get('ds.offline', null);
+  if (m && m.build !== BUILD && navigator.onLine) setTimeout(() => saveOffline(m.eu).then(() => show()).catch(() => {}), 15000);
+  // Install: Chrome, Edge and Android offer a prompt; iPhone and iPad need the Share menu.
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  let ask = null;
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); ask = e; inst.hidden = false; });
+  window.addEventListener('appinstalled', () => { inst.hidden = true; $('iosNote').hidden = true; });
+  inst.addEventListener('click', async () => { if (!ask) return; ask.prompt(); await ask.userChoice.catch(() => {}); ask = null; inst.hidden = true; });
+  if (!standalone && /iphone|ipad|ipod/i.test(navigator.userAgent)) $('iosNote').hidden = false;
+}
 async function start() {
   if (store.get('ds.red', false)) { document.body.classList.add('red'); $('btnRed').setAttribute('aria-pressed', 'true'); }
   for (const id of ['fStatus', 'fDrive', 'fType', 'fBortle']) { const v = store.get('ds.f.' + id, null); if (v !== null) $(id).value = v; }
@@ -1171,6 +1222,7 @@ async function start() {
   loadAirf().then(() => { render(); route(); refreshSoon(); });
   loadCparks().then(() => { render(); route(); refreshSoon(); });
   setInterval(() => { headerLine(); refreshScores(); }, 30 * 6e4);
+  try { setupAppBar(); } catch { /* the app works without it */ }
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     // When a new version installs, reload once so the page runs it without a manual refresh.
     const had = !!navigator.serviceWorker.controller;

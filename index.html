@@ -19,6 +19,9 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Dark Sites">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap">
@@ -114,6 +117,12 @@
         <span class="keys"><span class="key b1"><i></i>1</span><span class="key b2"><i></i>2</span><span class="key b3"><i></i>3</span><span class="key b4"><i></i>4</span><span class="key b5"><i></i>5</span><span class="key b6"><i></i>6</span><span class="key b7"><i></i>7</span><span class="key b8"><i></i>8</span><span class="key b9"><i></i>9</span></span></span>
       <span id="skyNote" hidden>Light pollution overlay is on: the map is shaded in the same Bortle colours. Switch it off with the layers button at the top right of the map.</span>
     </div>
+    <details id="appBar" hidden><summary>Install the app or save it for offline use</summary>
+      <p><button id="btnInstall" type="button" hidden>Install app</button> <span id="iosNote" class="note" hidden>On iPhone or iPad: tap Share, then "Add to Home Screen".</span></p>
+      <p><button id="btnOffline" type="button">Save for offline (about 3 MB)</button> <button id="btnOffRemove" type="button" hidden>Remove the saved copy</button></p>
+      <p><label class="check"><input type="checkbox" id="offEu"> Include Ireland, France and Spain (about 3 MB more)</label></p>
+      <p id="offNote" class="note" aria-live="polite"></p>
+    </details>
     <p id="osmNote" class="note"></p>
     <ol id="list"></ol>
     <p id="empty" hidden>No sites yet. The Warwickshire Wildlife Trust reserves that pass the check will appear here. You can also tap <b>Add site</b> to drop your own.</p>

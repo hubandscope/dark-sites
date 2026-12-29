@@ -230,3 +230,7 @@ body.red .night img{filter:grayscale(1) brightness(.6) sepia(1) hue-rotate(-50de
 
 .skyimg{image-rendering:auto;pointer-events:none}
 body.red .skyimg{filter:grayscale(1) sepia(1) saturate(6) hue-rotate(-50deg) brightness(.7)}
+
+#appBar{font-size:12px;color:var(--mute);margin:2px 0 6px}#appBar summary{cursor:pointer;color:var(--accent)}#appBar p{margin:6px 0}#appBar button{font-size:12px;padding:5px 10px}
+@media(max-width:800px){body.tab-list #appBar{display:none}}
+#appBar .check{display:flex;align-items:center;gap:8px}#appBar .check input{width:18px;height:18px;min-height:0;flex:none;margin:0}
