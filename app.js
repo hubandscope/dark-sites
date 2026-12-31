@@ -1,4 +1,4 @@
-const BUILD = '2026-12-31 11:45'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-31 12:00'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -704,7 +704,8 @@ async function weatherLine(o, w) {
   if (!fcFresh(spot)) { el.textContent = 'Weather loading…'; await fetchForecasts([spot]); if (origin() !== o) return; }
   const txt = getFc(spot) ? wxSummary(spot, w) : '';
   if (!txt && fcLimited()) { el.textContent = 'Weather unavailable: today\'s free forecast allowance is used up. It resets overnight.'; return; }
-  el.textContent = txt ? `Tonight${centre ? ' here' : ''}: ${txt}` : '';
+  // The line opens the full Clear Outside forecast for the same spot.
+  el.innerHTML = txt ? `<a href="https://clearoutside.com/forecast/${o.lat.toFixed(2)}/${o.lon.toFixed(2)}" target="_blank" rel="noopener" title="Open the full Clear Outside forecast for this spot">Tonight${centre ? ' here' : ''}: ${esc(txt)} <span class="more">Full forecast ›</span></a>` : '';
 }
 function wxSummary(spot, w) {
   const hs = (getFc(spot)?.hours || []).filter(h => h.t >= +w.from && h.t <= +w.to);
@@ -1157,16 +1158,22 @@ function setupAppBar() {
   show();
   btn.addEventListener('click', async () => {
     btn.disabled = true;
+    store.set('ds.offlineOff', false);
     try { await saveOffline(eu.checked, (n, all) => { note.textContent = `Saving ${n} of ${all} files. Keep this page open.`; }); show(); }
     catch { show('Could not save everything. Check the connection and try again.'); }
     btn.disabled = false;
   });
-  rm.addEventListener('click', async () => { await caches.delete(OFFLINE_CACHE); store.set('ds.offline', null); show('Saved copy removed.'); });
+  rm.addEventListener('click', async () => { await caches.delete(OFFLINE_CACHE); store.set('ds.offline', null); store.set('ds.offlineOff', true); // removed on purpose: don't save again unasked
+    show('Saved copy removed.'); });
   // Keep a saved copy in step with the app: refresh it quietly after an update.
   const m = store.get('ds.offline', null);
   if (m && m.build !== BUILD && navigator.onLine) setTimeout(() => saveOffline(m.eu).then(() => show()).catch(() => {}), 15000);
   // Install: Chrome, Edge and Android offer a prompt; iPhone and iPad need the Share menu.
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  // An installed app is expected to open with no signal, so save the UK copy without being asked (about 3 MB, once).
+  const autoSave = () => { if (!store.get('ds.offline', null) && !store.get('ds.offlineOff', false) && navigator.onLine) saveOffline(false).then(() => show()).catch(() => {}); };
+  if (standalone) setTimeout(autoSave, 8000);
+  window.addEventListener('appinstalled', () => setTimeout(autoSave, 3000));
   let ask = null;
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); ask = e; inst.hidden = false; });
   window.addEventListener('appinstalled', () => { inst.hidden = true; $('iosNote').hidden = true; });
