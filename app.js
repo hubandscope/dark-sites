@@ -1,4 +1,4 @@
-const BUILD = '2026-12-31 12:00'; // shown in the footer, so it's easy to tell which version is running
+const BUILD = '2026-12-31 12:20'; // shown in the footer, so it's easy to tell which version is running
 // Dark Sites: personal directory of dark-sky observing sites with a tonight score.
 // Sites come from sites.json (curated) plus sites added on this device (localStorage).
 {
@@ -699,13 +699,31 @@ function headerLine() {
 }
 // Tonight's weather at home (or the search point) over the darkness window: cloud, wind, temperature, dew point, rain.
 async function weatherLine(o, w) {
-  const el = $('weather'); if (!w) { el.textContent = ''; return; }
+  const el = $('weather'); if (!w) { el.textContent = ''; $('slots').textContent = ''; return; }
   const spot = { lat: o.lat, lon: o.lon };
-  if (!fcFresh(spot)) { el.textContent = 'Weather loading…'; await fetchForecasts([spot]); if (origin() !== o) return; }
+  if (!fcFresh(spot)) { el.textContent = 'Weather loading…'; $('slots').textContent = ''; await fetchForecasts([spot]); if (origin() !== o) return; }
   const txt = getFc(spot) ? wxSummary(spot, w) : '';
   if (!txt && fcLimited()) { el.textContent = 'Weather unavailable: today\'s free forecast allowance is used up. It resets overnight.'; return; }
+  $('slots').innerHTML = txt ? bestSlots(spot) : '';
   // The line opens the full Clear Outside forecast for the same spot.
   el.innerHTML = txt ? `<a href="https://clearoutside.com/forecast/${o.lat.toFixed(2)}/${o.lon.toFixed(2)}" target="_blank" rel="noopener" title="Open the full Clear Outside forecast for this spot">Tonight${centre ? ' here' : ''}: ${esc(txt)} <span class="more">Full forecast ›</span></a>` : '';
+}
+// The best times to be out tonight at this spot: runs of hours whose score (cloud across four models, moon, wind) is good,
+// or failing that the best patchy run. Each hour's figure covers the hour that follows it.
+function bestSlots(spot) {
+  const hrs = scoreNight(spot, getFc(spot)).hours.filter(h => h.t + 36e5 > Date.now());
+  if (!hrs.length) return '';
+  const runs = min => { const out = []; let cur = null;
+    for (const h of hrs) { if (h.score >= min) { (cur ??= (out.push([]), out.at(-1))).push(h); } else cur = null; }
+    return out.map(r => ({ from: r[0].t, to: r.at(-1).t + 36e5, n: r.length, cloud: Math.round(r.reduce((a, h) => a + h.cloud, 0) / r.length), score: r.reduce((a, h) => a + h.score, 0) / r.length }))
+      .sort((a, b) => b.n * b.score - a.n * a.score); };
+  const say = r => `${hhmm(new Date(r.from))} to ${hhmm(new Date(r.to))} (cloud about ${r.cloud}%)`;
+  const good = runs(65);
+  if (good.length) return `<b class="good">Best time to go out tonight:</b> ${good.slice(0, 2).sort((a, b) => a.from - b.from).map(say).join(' and ')}`;
+  const ok = runs(35);
+  if (ok.length) return `<b class="ok">Patchy tonight.</b> Best chance ${say(ok[0])}`;
+  const moony = hrs.every(h => h.cloud < 50) ? ' The sky is fairly clear but the Moon is bright.' : '';
+  return `<b class="bad">No good slot tonight.</b> Cloud is ${Math.round(Math.min(...hrs.map(h => h.cloud)))}% or more all night.${moony}`;
 }
 function wxSummary(spot, w) {
   const hs = (getFc(spot)?.hours || []).filter(h => h.t >= +w.from && h.t <= +w.to);
